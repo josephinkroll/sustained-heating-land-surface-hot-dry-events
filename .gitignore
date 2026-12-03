@@ -1,0 +1,19 @@
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+# Jupyter / Python
+.ipynb_checkpoints/
+__pycache__/
+# data & outputs (live outside the repo, see README)
+*.RData
+*.rda
+*.rds
+*.nc
+*.png
+*.pdf
+*.tif
+output/
+# editor/refactor backups
+*.bak
+*.bak_*

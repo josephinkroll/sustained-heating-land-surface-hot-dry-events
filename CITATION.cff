@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this code, please cite it as below."
 type: software
 title: "Code for: Sustained heating of the land surface as hot-dry events persist"
-version: 1.0.0
+version: 1.0.1
 date-released: 2026-12-04
 authors:
   - family-names: Kroll

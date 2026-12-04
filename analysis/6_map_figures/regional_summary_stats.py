@@ -51,7 +51,7 @@ Other outputs
 
 Median / IQR conventions.  Per cell, diff_<var>_<phase>.nc is already the MEDIAN over hot weeks of the absolute week-to-week
 change (diff_hm_var.R), and hot_week_frac*.nc the median over dry events of the per-event hot-week fraction
-(hot_week_detection.R).  The regional value is the area-weighted median over cells (ir.weighted_median) of these
+(dryevents_hotweeks_detection.R).  The regional value is the area-weighted median over cells (ir.weighted_median) of these
 per-cell medians; the relative change is the per-cell 100*change/long-term mean (cells above the long-term-mean floor).
 The IQR next to it (ir.weighted_iqr, Q75 - Q25, same quantile convention) is the spread of those per-cell values across the
 region's cells, i.e. spatial heterogeneity within the region, not an uncertainty of the median.

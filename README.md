@@ -36,11 +36,11 @@ radiation (snr) and modulated by the evaporative fraction (EF), during compound 
 
 | Stage | Folder (in `analysis/`) | What it does |
 |---|---|---|
-| 1 | `1_preprocessing/` | Weekly input series with `cdo`, split into decades, percentile series |
+| 1 | `1_preprocessing/` | Weekly input series with `cdo` (plus dryness index and long-term means), split into decades; percentile series of soil moisture and maximum temperature |
 | 2 | `2_event_detection/` | Dry events, hot weeks (onset/persistence), hot-week fraction; decadal-threshold version |
 | 3 | `3_hot_week_changes/` | Week-to-week change of H, EF, net radiation (and six further variables) at hot weeks |
 | 4 | `4_energy_budget/` | H and advection contributions to hot-week temperature (2010s), boundary-layer-height sensitivity |
-| 5 | `5_grouped_analyses/` | Analyses pooled by dryness class / plant functional type: weeks-before-peak composites, dry-peak trajectories, hot-week fractions, distributions of the changes |
+| 5 | `5_grouped_analyses/` | Analyses pooled by dryness class / plant functional type: weeks-before-peak composites, hot-week fractions, distributions of the changes |
 | 6 | `6_map_figures/` | All manuscript maps, IPCC AR6 regional statistics |
 
 Run order, inputs, outputs and the manual steps are in [`analysis/how_to_run.md`](analysis/how_to_run.md).
@@ -60,7 +60,7 @@ products (on the ECOCLIM server `/mnt/share/data/...`) and write everything else
 | Soil moisture (layers 1-3) | SoMo.ml v1 | independent dry-event detection |
 | Plant functional types | ESA CCI land cover, 14 PFT (1992-2022) | PFT grouping |
 | Grid template | any NetCDF on the 0.25 degree grid (1440 x 720, variables `lon`, `lat`); here one year of the GLEAM v4.2a daily E file | cell areas and latitude weights only, its data values are not used |
-| Dryness index | derived: long-term net radiation / precipitation (ERA5) | dryness grouping |
+| Dryness index | derived: mean net radiation / mean precipitation over 1980-2019 (ERA5) | dryness grouping |
 | AR6 land regions | IPCC AR6 via `regionmask` | regional statistics |
 
 Directory layout used by the scripts (the three output roots are `CDH_DATA_DIR`, `CDH_RDATA_DIR` and `CDH_FIG_DIR` in
@@ -85,13 +85,13 @@ directory, the PFT file, the grid template, and the `cdo`, `Rscript` and `python
 nothing else in the code needs to change. An environment variable of the same name overrides the file, which is
 convenient for test runs (`CDH_FIG_DIR=/tmp/test Rscript ...`).
 
-- **R:** start the scripts from the repository root (`Rscript analysis/2_event_detection/dryevents_detection.R`) or set
+- **R:** start the scripts from the repository root (`Rscript analysis/2_event_detection/dryevents_hotweeks_detection.R`) or set
   `CDH_ROOT` to it. Each script begins by sourcing `analysis/cdh_config.R`, which reads `paths.env` and defines the
-  list `cdh` (`cdh$weekly_dir`, `cdh$rdata_dir`, ...); scripts that `source()` another script find it through
-  `cdh$code_dir`.
+  list `cdh` (`cdh$weekly_dir`, `cdh$rdata_dir`, ...). Helper functions used by several scripts are defined once in
+  `analysis/cdh_functions.R`; scripts that `source()` it or another script find it through `cdh$code_dir`.
 - **Python:** the scripts in `analysis/6_map_figures/` import `cdh_config.py`, which finds `paths.env` itself, so they
   can be started from any folder.
-- **Shell:** `source analysis/load_paths.sh` exports the variables (`cdo.sh` and `run_blh_sensitivity.sh` do it themselves).
+- **Shell:** `source analysis/load_paths.sh` exports the variables (`cdo.sh` does it itself).
 
 ## Notebook outputs
 

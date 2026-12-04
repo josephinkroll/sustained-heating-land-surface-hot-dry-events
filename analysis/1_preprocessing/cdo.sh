@@ -8,18 +8,23 @@
 
 conda activate environments/cdo_env
 
+# Year ranges: the weekly masters were built from all daily years available per product
+# (ERA5 / ERA5-Land 1980-2019, ERA5 radiation 1980-2023, ERA5 precipitation 1980-2022,
+# GLEAM v4.2a 1980-2024). All start on 1980-01-01, so week k is the same 7 days in every
+# file. Despite the _19802019 names, the analysis reads only the first 2088 weeks
+# (1980-2019).
 
 # # For max temperature
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/t2m/0d25_daily/ERA5_t2m_max/t2m_max.daily.calc.era5.1440_720.*.nc $CDH_DATA_DIR/weekly_ts/t2m_max/wt2m_max_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/t2m/0d25_daily/ERA5_t2m_max/t2m_max.daily.calc.era5.1440_720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/t2m_max/wt2m_max_19802019.nc
 
 # #For mean temperature
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/t2m/0d25_daily/ERA5_t2m_mean/t2m_mean.daily.calc.era5.1440_720.*.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/wt2m_mean_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/t2m/0d25_daily/ERA5_t2m_mean/t2m_mean.daily.calc.era5.1440_720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/wt2m_mean_19802019.nc
 
 # #For Gleam ET
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/le_et/et/0d25_daily/Gleam_v4.2/E_{1980..2019}_GLEAM_v4.2a_1440_720.nc $CDH_DATA_DIR/weekly_ts/gleam42a_et/wgleam_et_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/le_et/et/0d25_daily/Gleam_v4.2/E_{1980..2024}_GLEAM_v4.2a_1440_720.nc $CDH_DATA_DIR/weekly_ts/gleam42a_et/wgleam_et_19802019.nc
 
 # #For Gleam H
-#cdo timselmean,7 -mergetime $CDH_RAW_DIR/sh/0d25_daily/Gleam_v4.2/H_{1980..2019}_GLEAM_v4.2a_1440_720.nc $CDH_DATA_DIR/weekly_ts/gleam42a_H/wgleam_H_19802019.nc
+#cdo timselmean,7 -mergetime $CDH_RAW_DIR/sh/0d25_daily/Gleam_v4.2/H_{1980..2024}_GLEAM_v4.2a_1440_720.nc $CDH_DATA_DIR/weekly_ts/gleam42a_H/wgleam_H_19802019.nc
 
 # #For Gleam H, 2010s only, weekly mean of the ABSOLUTE daily H, i.e. mean(|H|)
 # not |mean(H)| (-abs is applied to every daily field BEFORE timselmean,7). The
@@ -37,19 +42,19 @@ conda activate environments/cdo_env
 #cdo timselmean,7 -abs -seldate,2009-12-29,2019-12-31 -mergetime $CDH_RAW_DIR/sh/0d25_daily/Gleam_v4.2/H_{2009..2019}_GLEAM_v4.2a_1440_720.nc $CDH_DATA_DIR/weekly_ts/gleam42a_H/sshf_10_abs.nc
 
 # #For ssrd
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/radiation/ssrd/0d25_daily/ERA5/ssrd.daily.calc.era5.1440_720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/ssrd/wssrd_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/radiation/ssrd/0d25_daily/ERA5/ssrd.daily.calc.era5.1440_720.{1980..2023}.nc $CDH_DATA_DIR/weekly_ts/ssrd/wssrd_19802019.nc
 
 # #For z
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/z/0d25_daily/ERA5/z.daily.pl500.era5.1440.720.*.nc $CDH_DATA_DIR/weekly_ts/era5_z/wz_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/z/0d25_daily/ERA5/z.daily.pl500.era5.1440.720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/era5_z/wz_19802019.nc
 
 # #For total precipitation
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/pr/0d25_daily/ERA_tp/tp.daily.calc.era5.1440_720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/era5_precip/wtp_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/pr/0d25_daily/ERA_tp/tp.daily.calc.era5.1440_720.{1980..2022}.nc $CDH_DATA_DIR/weekly_ts/era5_precip/wtp_19802019.nc
 
 # #For stru
-# cdo sub -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/str/0d25_daily/era5/str.daily.calc.era5.1440_720.{1980..2019}.nc ] -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/strd/0d25_daily/ERA5/strd.daily.calc.era5.1440_720.{1980..2019}.nc ] $CDH_DATA_DIR/weekly_ts/stru/wstru_19802019.nc
+# cdo sub -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/str/0d25_daily/era5/str.daily.calc.era5.1440_720.{1980..2023}.nc ] -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/strd/0d25_daily/ERA5/strd.daily.calc.era5.1440_720.{1980..2023}.nc ] $CDH_DATA_DIR/weekly_ts/stru/wstru_19802019.nc
 
 # #For net radiation
-# cdo add -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/ssr/0d25_daily/ERA5/ssr.daily.calc.era5.1440_720.{1980..2019}.nc ] -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/str/0d25_daily/ERA5/str.daily.calc.era5.1440_720.{1980..2019}.nc ] $CDH_DATA_DIR/weekly_ts/net_rad/wnet_rad_19802019.nc
+# cdo add -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/ssr/0d25_daily/ERA5/ssr.daily.calc.era5.1440_720.{1980..2023}.nc ] -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/str/0d25_daily/ERA5/str.daily.calc.era5.1440_720.{1980..2023}.nc ] $CDH_DATA_DIR/weekly_ts/net_rad/wnet_rad_19802019.nc
 
 # #For total soil moisture
 # cdo add -add [ -mulc,0.07 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl1/swvl1.daily.calc.era5_land.1440_720.{1980..2019}.nc ] -mulc,0.21 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl2/swvl2.daily.calc.era5_land.1440_720.{1980..2019}.nc ] ] -mulc,0.72 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl3/swvl3.daily.calc.era5_land.1440_720.{1980..2019}.nc ] $CDH_DATA_DIR/weekly_ts/era5land_sm/wsmtot_19802019.nc
@@ -59,10 +64,10 @@ conda activate environments/cdo_env
 # cdo mergetime -mulc,0 -seltimestep,1/2 $CDH_DATA_DIR/weekly_ts/t2m_mean/wt2m_mean_19802019.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled.nc
 
 # #For LE from ERA5
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/le_et/le/0d25_daily/ERA5_slhf/slhf.daily.fc.era5.1440.720.*.nc $CDH_DATA_DIR/weekly_ts/era5_et/wgleam_et_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/le_et/le/0d25_daily/ERA5_slhf/slhf.daily.fc.era5.1440.720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/era5_et/wgleam_et_19802019.nc
 
 # #For H from ERA5
-# cdo timselmean,7 -mergetime $CDH_RAW_DIR/sh/0d25_daily/ERA5_sshf/sshf.daily.fc.era5.1440.720.*.nc $CDH_DATA_DIR/weekly_ts/era5_H/wgleam_H_19802019.nc
+# cdo timselmean,7 -mergetime $CDH_RAW_DIR/sh/0d25_daily/ERA5_sshf/sshf.daily.fc.era5.1440.720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/era5_H/wgleam_H_19802019.nc
 
 # #For cloud cover from ERA5
 # cdo timselmean,7 -mergetime $CDH_RAW_DIR/tcc/0d25_daily/ERA5/tcc.daily.an.era5.1440.720.{1980..2019}.nc $CDH_DATA_DIR/weekly_ts/era5_tcc/w_tcc_19802019.nc
@@ -77,8 +82,8 @@ conda activate environments/cdo_env
 # cdo div $CDH_DATA_DIR/weekly_ts/gleam42a_ef/wgleam_le_19802019.nc -add $CDH_DATA_DIR/weekly_ts/gleam42a_ef/wgleam_le_19802019.nc $CDH_DATA_DIR/weekly_ts/gleam42a_H/wgleam_H_19802019.nc $CDH_DATA_DIR/weekly_ts/gleam42a_ef/wgleam_ef_19802019.nc
 
 
-# # Dryness index
-# cdo div [ -timmean [ $CDH_DATA_DIR/weekly_ts/net_rad/wnet_rad_19802019.nc ] -timmean [ $CDH_DATA_DIR/weekly_ts/era5_precip/wtp_19802019.nc ] ] $CDH_DATA_DIR/dryness_index/DI_19802019.nc
+# # Dryness index: mean net radiation / mean precipitation over 1980-2019 (weeks 1..2088; both files continue past 2019)
+# cdo div -timmean -seltimestep,1/2088 $CDH_DATA_DIR/weekly_ts/net_rad/wnet_rad_19802019.nc -timmean -seltimestep,1/2088 $CDH_DATA_DIR/weekly_ts/era5_precip/wtp_19802019.nc $CDH_DATA_DIR/dryness_index/DI_19802019.nc
 
 
 #Apply freezing mask to temperature and soil moisture
@@ -86,9 +91,19 @@ conda activate environments/cdo_env
 #cdo ifthen $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled.nc $CDH_DATA_DIR/weekly_ts/era5land_sm/wsmtot_19802019.nc $CDH_DATA_DIR/weekly_ts/era5land_sm/wsmtot_19802019_masked.nc
 
 
+# # Long-term means 1980-2019 (weeks 1..2088) over non-frozen weeks only: the baselines for the relative
+# # changes in stage 6. 6_map_figures/make_ltmean_1980_2019.py combines them into one file; the folder below is
+# # the default --dir of the stage-6 scripts. The last file is the share of non-frozen weeks per cell.
+# LT=$CDH_DATA_DIR/plotting_output/regional_stats/ar6_test/ltmean; mkdir -p $LT
+# FM=$CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled.nc
+# cdo timmean -ifthen $FM -seltimestep,1/2088 $CDH_DATA_DIR/weekly_ts/gleam42a_H/wgleam_H_19802019.nc $LT/ltmean_H_wk1-2088_nonfrozen.nc
+# cdo timmean -ifthen $FM -seltimestep,1/2088 $CDH_DATA_DIR/weekly_ts/gleam42a_ef/wgleam_le_19802019.nc $LT/ltmean_LE_wk1-2088_nonfrozen.nc
+# cdo timmean -ifthen $FM -seltimestep,1/2088 $CDH_DATA_DIR/weekly_ts/net_rad/wnet_rad_19802019.nc $LT/ltmean_netrad_wk1-2088_nonfrozen.nc
+# cdo timmean $FM $LT/nonfrozen_share_wk1-2088.nc
+
+
 # ---------------------------------------------------------------------------
-# Daily advection, 2010s decade only (scoped to reduce server load - this is
-# for one-off context on the role of H, not part of the main pipeline).
+# Daily advection, 2010s decade only (input of 4_energy_budget/H_advection_contr_2010s.R).
 #
 # WHY DAILY: advection computed as -(u_bar . grad(T_bar)) from WEEKLY-MEAN
 # u,v,T2m misses the eddy

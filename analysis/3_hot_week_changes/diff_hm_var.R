@@ -1,454 +1,89 @@
+# =============================================================================
+# Stage 3 - week-to-week change of H, net radiation and EF at hot weeks (see analysis/how_to_run.md).
+#
+# For every decade and for onset and persistence weeks: per cell, the changes x[week] - x[week - 1] at the
+# hot weeks (diff_hmvar() in analysis/cdh_functions.R) and their median.
+#
+# Reads   Rdata/cDH/revisions/dry_peaks_80_90_00_10.RData, hot_weeks_80_90_00_10.RData   (stage 2)
+#         weekly_ts/gleam42a_H/sshf_<dec>.nc, net_rad/w_snr_<dec>.nc, gleam42a_ef/w_ef_<dec>.nc
+#         (decade files from 1_preprocessing/split_weekly_by_decade.R)
+# Writes  Rdata/cDH/revisions/diff_hm_var.RData
+#           objects diff_<VAR>_<dec>_<phase> (per cell: list(median, diffs)); the file also holds the dry
+#           events and hot weeks, which 5_grouped_analyses/weeks_prior_peak/dryness_offset_diffs.R reads
+#         plotting_output/diff_{H,snr,EF}_{onset,persistence}.nc
+#           variables diff_<VAR>_<phase>_<dec> (per-cell median; the units attribute "K per week" is a
+#           leftover: H is in W m-2, EF unitless, net radiation in J m-2 day-1)
+# Results that are already in diff_hm_var.RData are not computed again; delete the file to start over.
+# Long job: run in tmux.
+# =============================================================================
+
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(terra)
 library(ncdf4)
 
-load(file.path(cdh$rdata_dir, "hot_weeks_80_90_00_10.RData"), verbose = T)
-load(file.path(cdh$rdata_dir, "diff_hm_var.RData"), verbose = T)
-#load(file.path(cdh$rdata_dir, "dry_peaks_80_90_00_10.RData"))
+load(file.path(cdh$rdata_dir, "dry_peaks_80_90_00_10.RData"))
+load(file.path(cdh$rdata_dir, "hot_weeks_80_90_00_10.RData"))
 
-# SMtot_rast <- rast(file.path(cdh$weekly_dir, "era5land_sm/wsmtot_19802019_masked.nc"))
-# time_idx <- time(SMtot_rast)
+decades <- c("80", "90", "00", "10")
+phases  <- c("onset", "persistence")
+inputs  <- c(H   = "gleam42a_H/sshf_%s.nc",      # GLEAM sensible heat flux
+             snr = "net_rad/w_snr_%s.nc",        # ERA5 net radiation
+             EF  = "gleam42a_ef/w_ef_%s.nc")     # GLEAM evaporative fraction
+result_pattern <- "^diff_(H|snr|EF)_[0-9]{2}_(onset|persistence)$"
+
+# Results of an earlier run: take only the diff_* objects from the file (not any functions saved with them)
+rdata_out <- file.path(cdh$rdata_dir, "diff_hm_var.RData")
+if (file.exists(rdata_out)) {
+  cache <- new.env()
+  load(rdata_out, envir = cache)
+  for (obj in grep(result_pattern, ls(cache), value = TRUE)) assign(obj, get(obj, envir = cache))
+  rm(cache)
+}
 
 
-# idx_80 <- as.Date(time_idx) >= as.Date("1980-01-01") & as.Date(time_idx) <= as.Date("1989-12-31")
-# idx_90 <- as.Date(time_idx) >= as.Date("1990-01-01") & as.Date(time_idx) <= as.Date("1999-12-31")
-# idx_00 <- as.Date(time_idx) >= as.Date("2000-01-01") & as.Date(time_idx) <= as.Date("2009-12-31")
-# idx_10 <- as.Date(time_idx) >= as.Date("2010-01-01") & as.Date(time_idx) <= as.Date("2019-12-31")
-
-
-
-# h_rast_80 <- rast(file.path(cdh$weekly_dir, "gleam42a_H/sshf_80.nc"))
-# h_rast_90 <- rast(file.path(cdh$weekly_dir, "gleam42a_H/sshf_90.nc"))
-# h_rast_00 <- rast(file.path(cdh$weekly_dir, "gleam42a_H/sshf_00.nc"))
-# h_rast_10 <- rast(file.path(cdh$weekly_dir, "gleam42a_H/sshf_10.nc"))
-
-diff_hmvar <- function(x, hot_weeks_result, week_type = "onset", fill_val = NA_real_) {
-
-  if (is.null(hot_weeks_result)) return(NULL)   # cell not in hot_weeks → drop
-
-  n_time <- length(x)
-  wks    <- unlist(hot_weeks_result[[week_type]])
-  wks    <- wks[!is.na(wks) & wks >= 2L & wks <= n_time]
-
-  if (length(wks) == 0L) {
-    return(list(median = fill_val, diffs = fill_val))   # in hot_weeks but no indices for this type
-  }
-
-  diffs <- x[wks] - x[wks - 1L]
-
-  if (all(is.na(diffs))) {
-    list(median = fill_val, diffs = fill_val)
-  } else {
-    list(median = median(diffs, na.rm = TRUE), diffs = diffs)
+# ---- changes at the hot weeks, per cell -------------------------------------
+for (v in names(inputs)) {
+  for (dec in decades) {
+    todo <- sprintf("diff_%s_%s_%s", v, dec, phases)
+    todo <- todo[!vapply(todo, exists, logical(1), envir = globalenv(), inherits = FALSE)]
+    if (length(todo) == 0) next
+    r <- rast(file.path(cdh$weekly_dir, sprintf(inputs[[v]], dec)))
+    for (obj in todo) {
+      wt <- sub(".*_", "", obj)
+      assign(obj, apply_to_raster_blocks(r, diff_hmvar, block_size = 10, context = get(paste0("hot_weeks_", dec)),
+                                         week_type = wt, n_cores = 4))
+    }
+    save(list = c(grep(result_pattern, ls(), value = TRUE),
+                  paste0("dry_events_", decades), paste0("hot_weeks_", decades)),
+         file = rdata_out)
   }
 }
 
 
-# paralleized apply to raster function: 
-apply_to_raster_blocks <- function(raster, fun, block_size = 10, context = NULL, n_cores = 1, ...) {
-  n_rows     <- nrow(raster)
-  n_cols     <- ncol(raster)
-  extra_args <- list(...)
-
-  # If context is the output of apply_to_raster_blocks (a list of
-  # list(cell_id=..., result=...) entries, possibly with NULL gaps), re-index
-  # it by cell_id and unwrap result so context[[cell_id]] gives the value directly.
-  if (!is.null(context) && length(context) > 0L) {
-    non_null <- Filter(Negate(is.null), context)
-    if (length(non_null) > 0L && is.list(non_null[[1L]]) && !is.null(non_null[[1L]]$cell_id)) {
-      max_id     <- max(sapply(non_null, function(x) x$cell_id))
-      ctx_lookup <- vector("list", max_id)
-      for (item in non_null) ctx_lookup[[item$cell_id]] <- item$result
-      context <- ctx_lookup
-    }
-  }
-
-  row_starts <- seq(1, n_rows, by = block_size)
-  n_blocks   <- length(row_starts)
-
-  # Computation only — receives a plain matrix, never touches the raster object
-  process_block <- function(block) {
-    block_results <- vector("list", nrow(block$v))
-    for (j in seq_len(nrow(block$v))) {
-      cell_id   <- block$cell_start + j - 1L
-      call_args <- if (is.null(context)) {
-        c(list(block$v[j, ]), extra_args)
-      } else {
-        c(list(block$v[j, ], context[[cell_id]]), extra_args)
-      }
-      result <- do.call(fun, call_args)
-
-      if (!is.null(result) && !(inherits(result, "data.frame") && nrow(result) == 0L)) {
-        block_results[[j]] <- list(cell_id = cell_id, result = result)
-      }
-    }
-    block_results
-  }
-
-  all_results <- list()
-
-  # Process n_cores blocks at a time: read sequentially, compute in parallel
-  batch_starts <- seq(1, n_blocks, by = max(1L, n_cores))
-
-  for (bi in seq_along(batch_starts)) {
-    batch_idx <- seq(batch_starts[bi], min(batch_starts[bi] + n_cores - 1L, n_blocks))
-
-    # Sequential I/O: read each block as a plain matrix in the parent process
-    batch_blocks <- lapply(batch_idx, function(b) {
-      start_row <- row_starts[b]
-      end_row   <- min(start_row + block_size - 1L, n_rows)
-      list(
-        v          = terra::values(raster, row = start_row, nrows = end_row - start_row + 1L),
-        start_row  = start_row,
-        end_row    = end_row,
-        cell_start = (start_row - 1L) * n_cols + 1L
-      )
-    })
-
-    # Parallel compute: workers only see plain R matrices, no terra object
-    batch_results <- if (n_cores > 1) {
-      parallel::mclapply(batch_blocks, process_block, mc.cores = n_cores)
-    } else {
-      lapply(batch_blocks, process_block)
-    }
-
-    # Report progress and accumulate results
-    for (k in seq_along(batch_idx)) {
-      b <- batch_idx[k]
-      cat("Processed rows", row_starts[b], "to",
-          min(row_starts[b] + block_size - 1L, n_rows),
-          sprintf("[batch %d/%d]\n", bi, length(batch_starts)))
-    }
-
-    all_results <- c(all_results, do.call(c, batch_results))
-  }
-
-  Filter(Negate(is.null), all_results)
-}
-
-# diff_H_80_onset <- apply_to_raster_blocks(h_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "onset", n_cores = 4)
-# diff_H_80_persistence <- apply_to_raster_blocks(h_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "persistence", n_cores = 4)
-
-
-# diff_H_90_onset <- apply_to_raster_blocks(h_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "onset", n_cores = 4)
-# diff_H_90_persistence <- apply_to_raster_blocks(h_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "persistence", n_cores = 4)
-
-
-# diff_H_00_onset <- apply_to_raster_blocks(h_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "onset", n_cores = 4)
-# diff_H_00_persistence <- apply_to_raster_blocks(h_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "persistence", n_cores = 4)
-
-
-# diff_H_10_onset <- apply_to_raster_blocks(h_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "onset", n_cores = 4)
-# diff_H_10_persistence <- apply_to_raster_blocks(h_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "persistence", n_cores = 4)
-
-
-# save.image(file = file.path(cdh$rdata_dir, "diff_hm_var.RData"))
-
-
-
-#Evaporative fraction
-# ef_rast <- rast("Data/CDH/weekly_ts/gleam42a_ef/wgleam_ef_19802019.nc")
-
-# ef_rast <- ef_rast[[1:2088]] #crop the desired length, processed to many years, but we only need 1980-2019
-
-# idx_list <- list("80" = idx_80, "90" = idx_90, "00" = idx_00, "10" = idx_10)
-
-# base <- cdh$weekly_dir
-
-# save_subset <- function(r, idx, path) {
-#   if (!file.exists(path))
-#     writeCDF(r[[which(idx)]], path, overwrite = TRUE, compression = 2,
-#              chunksizes = c(ncol(r), nrow(r), 1))
-# }
-# for (code in names(idx_list)) {
-#   save_subset(ef_rast,  idx_list[[code]], file.path(base, sprintf("gleam42a_ef/w_ef_%s.nc", code)))
-# }
-
-# rm(ef_rast)
-
-ef_rast_80 <- rast(file.path(cdh$weekly_dir, "gleam42a_ef/w_ef_80.nc"))
-ef_rast_90 <- rast(file.path(cdh$weekly_dir, "gleam42a_ef/w_ef_90.nc"))
-ef_rast_00 <- rast(file.path(cdh$weekly_dir, "gleam42a_ef/w_ef_00.nc"))
-ef_rast_10 <- rast(file.path(cdh$weekly_dir, "gleam42a_ef/w_ef_10.nc"))
-
-
-diff_EF_80_onset <- apply_to_raster_blocks(ef_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "onset", n_cores = 4)
-diff_EF_80_persistence <- apply_to_raster_blocks(ef_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "persistence", n_cores = 4)
-
-diff_EF_90_onset <- apply_to_raster_blocks(ef_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "onset", n_cores = 4)
-diff_EF_90_persistence <- apply_to_raster_blocks(ef_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "persistence", n_cores = 4)
-
-diff_EF_00_onset <- apply_to_raster_blocks(ef_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "onset", n_cores = 4)
-diff_EF_00_persistence <- apply_to_raster_blocks(ef_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "persistence", n_cores = 4)
-
-diff_EF_10_onset <- apply_to_raster_blocks(ef_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "onset", n_cores = 4)
-diff_EF_10_persistence <- apply_to_raster_blocks(ef_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "persistence", n_cores = 4)
-
-save.image(file = file.path(cdh$rdata_dir, "diff_hm_var.RData"))
-
-#Net radiation
-# snr_rast <- rast("Data/CDH/weekly_ts/net_rad/wnet_rad_19802019.nc")
-
-# snr_rast <- snr_rast[[1:2088]] #crop the desired length, processed to many years, but we only need 1980-2019
-
-# for (code in names(idx_list)) {
-#   save_subset(snr_rast,  idx_list[[code]], file.path(base, sprintf("net_rad/w_snr_%s.nc", code)))
-# }
-
-# rm(snr_rast)
-
-# snr_rast_80 <- rast(file.path(cdh$weekly_dir, "net_rad/w_snr_80.nc"))
-# snr_rast_90 <- rast(file.path(cdh$weekly_dir, "net_rad/w_snr_90.nc"))
-# snr_rast_00 <- rast(file.path(cdh$weekly_dir, "net_rad/w_snr_00.nc"))
-# snr_rast_10 <- rast(file.path(cdh$weekly_dir, "net_rad/w_snr_10.nc"))
-
-
-# diff_snr_80_onset <- apply_to_raster_blocks(snr_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "onset", n_cores = 4)
-# diff_snr_80_persistence <- apply_to_raster_blocks(snr_rast_80, diff_hmvar, block_size = 10, context = hot_weeks_80, week_type = "persistence", n_cores = 4)
-
-# diff_snr_90_onset <- apply_to_raster_blocks(snr_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "onset", n_cores = 4)
-# diff_snr_90_persistence <- apply_to_raster_blocks(snr_rast_90, diff_hmvar, block_size = 10, context = hot_weeks_90, week_type = "persistence", n_cores = 4)
-
-# diff_snr_00_onset <- apply_to_raster_blocks(snr_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "onset", n_cores = 4)
-# diff_snr_00_persistence <- apply_to_raster_blocks(snr_rast_00, diff_hmvar, block_size = 10, context = hot_weeks_00, week_type = "persistence", n_cores = 4)
-
-# diff_snr_10_onset <- apply_to_raster_blocks(snr_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "onset", n_cores = 4)
-# diff_snr_10_persistence <- apply_to_raster_blocks(snr_rast_10, diff_hmvar, block_size = 10, context = hot_weeks_10, week_type = "persistence", n_cores = 4)
-
-# save.image(file = file.path(cdh$rdata_dir, "diff_hm_var.RData"))
-
-
-# Save as .nc file for plotting
-nr <- nrow(ef_rast_80)
-nc <- ncol(ef_rast_80)
-
-# Extract extent and resolution
-ext <- ext(ef_rast_80)
-res_x <- res(ef_rast_80)[1]
-res_y <- res(ef_rast_80)[2]
-
-# Create coordinate vectors
+# ---- per-cell medians as NetCDF, one file per variable and phase -------------
+r_ref <- rast(file.path(cdh$weekly_dir, sprintf(inputs[["EF"]], "80")))
+nr <- nrow(r_ref)
+nc <- ncol(r_ref)
+ext <- ext(r_ref)
+res_x <- res(r_ref)[1]
+res_y <- res(r_ref)[2]
 lons <- seq(ext$xmin + res_x/2, ext$xmax - res_x/2, length.out = nc)
 lats <- seq(ext$ymax - res_y/2, ext$ymin + res_y/2, length.out = nr)
+dim_lon <- ncdim_def("lon", "degrees_east", lons)
+dim_lat <- ncdim_def("lat", "degrees_north", lats)
 
-# Helper function to create matrix from apply_to_raster_blocks output
-create_matrix_from_list <- function(ex_list, nr, nc, extract = "median") {
-  vals_matrix <- matrix(NA, nrow = nr, ncol = nc)
-
-  cell_ids <- sapply(ex_list, function(x) if (!is.null(x)) x$cell_id else NA_integer_)
-  extracted_values <- sapply(ex_list, function(x) if (!is.null(x)) x$result[[extract]] else NA_real_)
-
-  valid <- !is.na(cell_ids)
-  cell_ids <- cell_ids[valid]
-  extracted_values <- extracted_values[valid]
-
-  row_idx <- ((cell_ids - 1) %/% nc) + 1
-  col_idx <- ((cell_ids - 1) %% nc) + 1
-  vals_matrix[cbind(row_idx, col_idx)] <- extracted_values
-
-  return(vals_matrix)
+for (v in names(inputs)) {
+  for (wt in phases) {
+    nc_vars <- lapply(decades, function(dec)
+      ncvar_def(sprintf("diff_%s_%s_%s", v, wt, dec), "K per week", list(dim_lon, dim_lat),
+                missval = NA_real_, prec = "float"))
+    ncfile <- nc_create(file.path(cdh$plot_dir, sprintf("diff_%s_%s.nc", v, wt)), nc_vars, force_v4 = FALSE)
+    for (k in seq_along(decades)) {
+      mat <- create_matrix_from_list(get(sprintf("diff_%s_%s_%s", v, decades[k], wt)), nr, nc)
+      ncvar_put(ncfile, nc_vars[[k]], t(mat))
+    }
+    nc_close(ncfile)
+  }
 }
-
-# # Create matrices for each decade
-# diff_snr_80_onset_mat <- create_matrix_from_list(diff_snr_80_onset, nr, nc)
-# diff_snr_90_onset_mat <- create_matrix_from_list(diff_snr_90_onset, nr, nc)
-# diff_snr_00_onset_mat <- create_matrix_from_list(diff_snr_00_onset, nr, nc)
-# diff_snr_10_onset_mat <- create_matrix_from_list(diff_snr_10_onset, nr, nc)
-
-# dim_lon <- ncdim_def("lon", "degrees_east", lons)
-# dim_lat <- ncdim_def("lat", "degrees_north", lats)
-
-# # Define variables for each decade
-# var_80 <- ncvar_def("diff_snr_onset_80", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_90 <- ncvar_def("diff_snr_onset_90", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_00 <- ncvar_def("diff_snr_onset_00", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_10 <- ncvar_def("diff_snr_onset_10", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-
-# # Create file with all variables
-# ncfile <- nc_create(file.path(cdh$plot_dir, "diff_snr_onset.nc"),
-#                     list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# # Write all variables
-# ncvar_put(ncfile, var_80, t(diff_snr_80_onset_mat))
-# ncvar_put(ncfile, var_90, t(diff_snr_90_onset_mat))
-# ncvar_put(ncfile, var_00, t(diff_snr_00_onset_mat))
-# ncvar_put(ncfile, var_10, t(diff_snr_10_onset_mat))
-
-# nc_close(ncfile)
-
-
-# # Create matrices for each decade
-# diff_snr_80_persistence_mat <- create_matrix_from_list(diff_snr_80_persistence, nr, nc)
-# diff_snr_90_persistence_mat <- create_matrix_from_list(diff_snr_90_persistence, nr, nc)
-# diff_snr_00_persistence_mat <- create_matrix_from_list(diff_snr_00_persistence, nr, nc)
-# diff_snr_10_persistence_mat <- create_matrix_from_list(diff_snr_10_persistence, nr, nc)
-
-
-# # Define variables for each decade
-# var_80 <- ncvar_def("diff_snr_persistence_80", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_90 <- ncvar_def("diff_snr_persistence _90", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_00 <- ncvar_def("diff_snr_persistence_00", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_10 <- ncvar_def("diff_snr_persistence_10", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-
-# # Create file with all variables
-# ncfile <- nc_create(file.path(cdh$plot_dir, "diff_snr_persistence.nc"),
-#                     list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# # Write all variables
-# ncvar_put(ncfile, var_80, t(diff_snr_80_persistence_mat))
-# ncvar_put(ncfile, var_90, t(diff_snr_90_persistence_mat))
-# ncvar_put(ncfile, var_00, t(diff_snr_00_persistence_mat))
-# ncvar_put(ncfile, var_10, t(diff_snr_10_persistence_mat))
-
-# nc_close(ncfile)
-
-# #For sensibleheat flux
-# diff_H_80_onset_mat <- create_matrix_from_list(diff_H_80_onset, nr, nc)
-# diff_H_90_onset_mat <- create_matrix_from_list(diff_H_90_onset, nr, nc)
-# diff_H_00_onset_mat <- create_matrix_from_list(diff_H_00_onset, nr, nc)
-# diff_H_10_onset_mat <- create_matrix_from_list(diff_H_10_onset, nr, nc)
-
-
-# # Define variables for each decade
-# var_80 <- ncvar_def("diff_H_onset_80", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_90 <- ncvar_def("diff_H_onset _90", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_00 <- ncvar_def("diff_H_onset_00", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_10 <- ncvar_def("diff_H_onset_10", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-
-# # Create file with all variables
-# ncfile <- nc_create(file.path(cdh$plot_dir, "diff_H_onset.nc"),
-#                     list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# # Write all variables
-# ncvar_put(ncfile, var_80, t(diff_H_80_onset_mat))
-# ncvar_put(ncfile, var_90, t(diff_H_90_onset_mat))
-# ncvar_put(ncfile, var_00, t(diff_H_00_onset_mat))
-# ncvar_put(ncfile, var_10, t(diff_H_10_onset_mat))
-
-# nc_close(ncfile)
-
-
-# # Create matrices for each decade
-# diff_H_80_persistence_mat <- create_matrix_from_list(diff_H_80_persistence, nr, nc)
-# diff_H_90_persistence_mat <- create_matrix_from_list(diff_H_90_persistence, nr, nc)
-# diff_H_00_persistence_mat <- create_matrix_from_list(diff_H_00_persistence, nr, nc)
-# diff_H_10_persistence_mat <- create_matrix_from_list(diff_H_10_persistence, nr, nc)
-
-
-# # Define variables for each decade
-# var_80 <- ncvar_def("diff_H_persistence_80", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_90 <- ncvar_def("diff_H_persistence _90", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_00 <- ncvar_def("diff_H_persistence_00", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-# var_10 <- ncvar_def("diff_H_persistence_10", "K per week", list(dim_lon, dim_lat),
-#                      missval = NA_real_, prec = "float")
-
-
-# # Create file with all variables
-# ncfile <- nc_create(file.path(cdh$plot_dir, "diff_H_persistence.nc"),
-#                     list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# # Write all variables
-# ncvar_put(ncfile, var_80, t(diff_H_80_persistence_mat))
-# ncvar_put(ncfile, var_90, t(diff_H_90_persistence_mat))
-# ncvar_put(ncfile, var_00, t(diff_H_00_persistence_mat))
-# ncvar_put(ncfile, var_10, t(diff_H_10_persistence_mat))
-
-# nc_close(ncfile)
-
-# Evaporative fraction
-
-diff_EF_80_onset_mat <- create_matrix_from_list(diff_EF_80_onset, nr, nc)
-diff_EF_90_onset_mat <- create_matrix_from_list(diff_EF_90_onset, nr, nc)
-diff_EF_00_onset_mat <- create_matrix_from_list(diff_EF_00_onset, nr, nc)
-diff_EF_10_onset_mat <- create_matrix_from_list(diff_EF_10_onset, nr, nc)
-
-
-# Define variables for each decade
-var_80 <- ncvar_def("diff_EF_onset_80", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_90 <- ncvar_def("diff_EF_onset _90", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_00 <- ncvar_def("diff_EF_onset_00", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_10 <- ncvar_def("diff_EF_onset_10", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-
-# Create file with all variables
-ncfile <- nc_create(file.path(cdh$plot_dir, "diff_EF_onset.nc"),
-                    list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# Write all variables
-ncvar_put(ncfile, var_80, t(diff_EF_80_onset_mat))
-ncvar_put(ncfile, var_90, t(diff_EF_90_onset_mat))
-ncvar_put(ncfile, var_00, t(diff_EF_00_onset_mat))
-ncvar_put(ncfile, var_10, t(diff_EF_10_onset_mat))
-
-nc_close(ncfile)
-
-diff_EF_80_persistence_mat <- create_matrix_from_list(diff_EF_80_persistence, nr, nc)
-diff_EF_90_persistence_mat <- create_matrix_from_list(diff_EF_90_persistence, nr, nc)
-diff_EF_00_persistence_mat <- create_matrix_from_list(diff_EF_00_persistence, nr, nc)
-diff_EF_10_persistence_mat <- create_matrix_from_list(diff_EF_10_persistence, nr, nc)
-
-
-# Define variables for each decade
-var_80 <- ncvar_def("diff_EF_persistence_80", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_90 <- ncvar_def("diff_EF_persistence _90", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_00 <- ncvar_def("diff_EF_persistence_00", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-var_10 <- ncvar_def("diff_EF_persistence_10", "K per week", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-
-# Create file with all variables
-ncfile <- nc_create(file.path(cdh$plot_dir, "diff_EF_persistence.nc"),
-                    list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# Write all variables
-ncvar_put(ncfile, var_80, t(diff_EF_80_persistence_mat))
-ncvar_put(ncfile, var_90, t(diff_EF_90_persistence_mat))
-ncvar_put(ncfile, var_00, t(diff_EF_00_persistence_mat))
-ncvar_put(ncfile, var_10, t(diff_EF_10_persistence_mat))
-
-nc_close(ncfile)
-

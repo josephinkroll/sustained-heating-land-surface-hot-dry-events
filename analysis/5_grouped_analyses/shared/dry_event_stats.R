@@ -27,7 +27,7 @@ source(file.path(cdh$code_dir, "5_grouped_analyses/shared/grouping_schemes.R"))
 #   n_cells_dry  : the absolute number of this group's grid cells with >=1
 #                  dry event that decade -- the actual sample size feeding a
 #                  group-level statistic in scripts that pool by dry event
-#                  (dry_peak_lineplots_*.R, weeks_prior_peak_barplot_*.R).
+#                  (weeks_prior_peak_barplot_*.R).
 #                  Scripts that pool by some other per-cell variable should
 #                  keep showing THEIR OWN valid-cell count for "n
 #                  contributing to this statistic" alongside pct_dry_area

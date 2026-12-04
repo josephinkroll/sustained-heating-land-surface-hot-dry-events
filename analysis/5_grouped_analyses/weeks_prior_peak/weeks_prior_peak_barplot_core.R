@@ -1,5 +1,6 @@
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(terra)
 library(data.table)
 library(ggplot2)
@@ -9,7 +10,6 @@ library(cowplot)
 source(file.path(cdh$code_dir, "5_grouped_analyses/shared/grouping_schemes.R"))
 source(file.path(cdh$code_dir, "5_grouped_analyses/shared/dry_event_stats.R"))
 
-`%||%` <- function(x, y) if (is.null(x)) y else x
 
 # =============================================================================
 # weeks_prior_peak_barplot_core.R -- weeks-before-peak barplot for any
@@ -36,6 +36,7 @@ source(file.path(cdh$code_dir, "5_grouped_analyses/shared/dry_event_stats.R"))
 # dryness, PFT and any future scheme, for any plot_variable. Tagged
 # with cache_version so a cache without the current tag is detected and
 # rebuilt once, never silently reused.
+# Long job (first run only, while the cache is built): run in tmux.
 #
 # cell_id is row-major (matches apply_to_raster_blocks()), so it lines up
 # cell-for-cell with values() from any raster on the same 0.25 deg, 1440 x
@@ -101,7 +102,7 @@ run_weeks_prior_peak_barplot <- function(
   } else {
 
     load(peaks_path)      # dry_events_80/90/00/10
-    load(hot_weeks_path)  # hot_weeks_80/90/00/10 (re-loads identical dry_events_*)
+    load(hot_weeks_path)  # hot_weeks_80/90/00/10
     dry_events_dec <- get(paste0("dry_events_", decade))
     hot_weeks_dec  <- get(paste0("hot_weeks_",  decade))
 

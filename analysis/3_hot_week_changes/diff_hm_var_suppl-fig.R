@@ -28,19 +28,15 @@
 # W/m2 (matches the textbook figure almost exactly). So conversion here uses
 # SEC_PER_DAY, not SEC_PER_WEEK, at NetCDF-write time -- the cached diffs in
 # the .RData stay in raw J m-2, only the final .nc output is in W m-2.
-# (The pre-existing /604800 convention used for diff_snr elsewhere in this
-# project, e.g. diff_hm_var.R, was built on
-# the same "weekly accumulation" assumption and is flagged separately for a
-# follow-up audit -- not touched by this script.)
 #
 # Caching: if this script's own .RData already has a diff_* object (from a
-# prior run), that computation is skipped -- apply_to_raster_blocks() is
-# expensive (parallel block-wise raster I/O) and 5 of 6 variables were
-# already computed under the pre-restructure version of this script.
+# prior run), that computation is skipped; delete the .RData to start over.
+# Long job: run in tmux.
 # ============================================================================
 
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(terra)
 library(ncdf4)
 
@@ -55,7 +51,15 @@ SEC_PER_DAY  <- 24 * 3600       # 86400: J m-2 accumulated over a day -> W m-2
                                  # files are daily-accumulated, not weekly-accumulated)
 
 # ---- load hot-week indices (from this script's own cache if present) -------
-if (file.exists(rdata_out)) load(rdata_out, verbose = TRUE)
+# From the cache only the results and hot weeks are taken, not the functions and
+# settings that an earlier run saved with them.
+if (file.exists(rdata_out)) {
+  cache <- new.env()
+  load(rdata_out, envir = cache)
+  for (obj in grep("^(diff_[A-Za-z]+_10_(onset|persistence)|hot_weeks_[0-9]{2})$", ls(cache), value = TRUE))
+    assign(obj, get(obj, envir = cache))
+  rm(cache)
+}
 if (!exists("hot_weeks_10")) load(hotweeks_rd, verbose = TRUE)
 
 # ---- 2010s time-window mask -------------------------------------------------
@@ -67,134 +71,6 @@ idx_10 <- as.Date(ref_time_idx) >= as.Date("2010-01-01") & as.Date(ref_time_idx)
 
 # ---- helpers -----------------------------------------------------------------
 
-# Writes r's idx-selected layers to path, skipping if the file already exists.
-save_subset <- function(r, idx, path) {
-  if (!file.exists(path))
-    writeCDF(r[[which(idx)]], path, overwrite = TRUE, compression = 2,
-             chunksizes = c(ncol(r), nrow(r), 1))
-}
-
-# Per-cell week-to-week diff at hot-week onset/persistence indices.
-diff_hmvar <- function(x, hot_weeks_result, week_type = "onset", fill_val = NA_real_) {
-
-  if (is.null(hot_weeks_result)) return(NULL)   # cell not in hot_weeks -> drop
-
-  n_time <- length(x)
-  wks    <- unlist(hot_weeks_result[[week_type]])
-  wks    <- wks[!is.na(wks) & wks >= 2L & wks <= n_time]
-
-  if (length(wks) == 0L) {
-    return(list(median = fill_val, diffs = fill_val))   # in hot_weeks but no indices for this type
-  }
-
-  diffs <- x[wks] - x[wks - 1L]
-
-  if (all(is.na(diffs))) {
-    list(median = fill_val, diffs = fill_val)
-  } else {
-    list(median = median(diffs, na.rm = TRUE), diffs = diffs)
-  }
-}
-
-# Parallelized apply to raster function.
-apply_to_raster_blocks <- function(raster, fun, block_size = 10, context = NULL, n_cores = 1, ...) {
-  n_rows     <- nrow(raster)
-  n_cols     <- ncol(raster)
-  extra_args <- list(...)
-
-  # If context is the output of apply_to_raster_blocks (a list of
-  # list(cell_id=..., result=...) entries, possibly with NULL gaps), re-index
-  # it by cell_id and unwrap result so context[[cell_id]] gives the value directly.
-  if (!is.null(context) && length(context) > 0L) {
-    non_null <- Filter(Negate(is.null), context)
-    if (length(non_null) > 0L && is.list(non_null[[1L]]) && !is.null(non_null[[1L]]$cell_id)) {
-      max_id     <- max(sapply(non_null, function(x) x$cell_id))
-      ctx_lookup <- vector("list", max_id)
-      for (item in non_null) ctx_lookup[[item$cell_id]] <- item$result
-      context <- ctx_lookup
-    }
-  }
-
-  row_starts <- seq(1, n_rows, by = block_size)
-  n_blocks   <- length(row_starts)
-
-  # Computation only -- receives a plain matrix, never touches the raster object
-  process_block <- function(block) {
-    block_results <- vector("list", nrow(block$v))
-    for (j in seq_len(nrow(block$v))) {
-      cell_id   <- block$cell_start + j - 1L
-      call_args <- if (is.null(context)) {
-        c(list(block$v[j, ]), extra_args)
-      } else {
-        c(list(block$v[j, ], context[[cell_id]]), extra_args)
-      }
-      result <- do.call(fun, call_args)
-
-      if (!is.null(result) && !(inherits(result, "data.frame") && nrow(result) == 0L)) {
-        block_results[[j]] <- list(cell_id = cell_id, result = result)
-      }
-    }
-    block_results
-  }
-
-  all_results <- list()
-
-  # Process n_cores blocks at a time: read sequentially, compute in parallel
-  batch_starts <- seq(1, n_blocks, by = max(1L, n_cores))
-
-  for (bi in seq_along(batch_starts)) {
-    batch_idx <- seq(batch_starts[bi], min(batch_starts[bi] + n_cores - 1L, n_blocks))
-
-    # Sequential I/O: read each block as a plain matrix in the parent process
-    batch_blocks <- lapply(batch_idx, function(b) {
-      start_row <- row_starts[b]
-      end_row   <- min(start_row + block_size - 1L, n_rows)
-      list(
-        v          = terra::values(raster, row = start_row, nrows = end_row - start_row + 1L),
-        start_row  = start_row,
-        end_row    = end_row,
-        cell_start = (start_row - 1L) * n_cols + 1L
-      )
-    })
-
-    # Parallel compute: workers only see plain R matrices, no terra object
-    batch_results <- if (n_cores > 1) {
-      parallel::mclapply(batch_blocks, process_block, mc.cores = n_cores)
-    } else {
-      lapply(batch_blocks, process_block)
-    }
-
-    # Report progress and accumulate results
-    for (k in seq_along(batch_idx)) {
-      b <- batch_idx[k]
-      cat("Processed rows", row_starts[b], "to",
-          min(row_starts[b] + block_size - 1L, n_rows),
-          sprintf("[batch %d/%d]\n", bi, length(batch_starts)))
-    }
-
-    all_results <- c(all_results, do.call(c, batch_results))
-  }
-
-  Filter(Negate(is.null), all_results)
-}
-
-# Turns apply_to_raster_blocks() output into an (nr x nc) spatial matrix.
-create_matrix_from_list <- function(ex_list, nr, nc, extract = "median") {
-  vals_matrix <- matrix(NA, nrow = nr, ncol = nc)
-
-  cell_ids <- sapply(ex_list, function(x) if (!is.null(x)) x$cell_id else NA_integer_)
-  extracted_values <- sapply(ex_list, function(x) if (!is.null(x)) x$result[[extract]] else NA_real_)
-
-  valid <- !is.na(cell_ids)
-  cell_ids <- cell_ids[valid]
-  extracted_values <- extracted_values[valid]
-
-  row_idx <- ((cell_ids - 1) %/% nc) + 1
-  col_idx <- ((cell_ids - 1) %% nc) + 1
-  vals_matrix[cbind(row_idx, col_idx)] <- extracted_values
-
-  return(vals_matrix)
-}
 
 # Writes one multi-variable NetCDF file from a list of
 # list(name=, units=, longname=, data=, conversion=) specs.

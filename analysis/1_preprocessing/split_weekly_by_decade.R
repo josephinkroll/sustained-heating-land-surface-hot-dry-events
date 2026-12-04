@@ -16,21 +16,14 @@ library(terra)
 # Which master series feeds which decade files is the table `jobs` below; the
 # second-to-last column of that table says which script reads the result.
 #
-# A week belongs to the decade of its date stamp. The decade is decided ONCE,
-# on the date stamps of the reference series (the masked ERA5-Land soil
-# moisture, 2088 weeks), and the same layer numbers are cut from every master,
-# exactly as dryevents_detection.R and time_series_mainvar.R do. This is only
-# valid if every master has the same weekly grid, so the script first checks
-# (headers only, nothing is read or written yet) that the date stamps of layers
-# 1..2087 of each master equal the reference. Layer 2088 is not compared: it is
-# stamped 2019-12-31 in the ERA5-Land masters (the series ends there) and
-# 2020-01-03 in the GLEAM / radiation masters (their source series continue
-# past 2019); both are the last layer of the 2010s.
-#
-# Masters that run beyond 2019 (GLEAM, radiation) are simply cut at layer 2088.
-# A master that does not start on 1980-01-04 (e.g. a series built from daily
-# files that start in 1979) fails the check and has to be rebuilt with the
-# 1980..2019 command in cdo.sh before it can be split.
+# A week belongs to the decade of its date stamp. All weekly masters must be
+# built from daily input starting 1980-01-01 (cdo timselmean,7), so that layer
+# k is the same week in every file: the decade split is computed once, on the
+# reference series (masked ERA5-Land soil moisture, 2088 weeks), and the same
+# layer numbers are cut from every master, as dryevents_hotweeks_detection.R and
+# time_series_mainvar.R do. The script checks this first (headers only, nothing
+# is read or written yet) and cuts every master at layer 2088, the end of 2019.
+# A master that fails the check has to be rebuilt with its cdo.sh recipe.
 #
 # Existing decade files are kept if their date stamps are exactly the expected
 # ones, and the script stops (before writing anything) if one exists but covers
@@ -40,7 +33,7 @@ library(terra)
 #
 # Settings: dry_run = TRUE prints the plan and writes nothing; `only` restricts
 # the run to some jobs (e.g. only <- "tcc" after rebuilding the cloud-cover master).
-# Runtime: reads each master once per decade; the 2010s-only jobs are small.
+# Long job: run in tmux.
 # =============================================================================
 
 base    <- cdh$weekly_dir
@@ -105,7 +98,7 @@ for (nm in names(jobs)) {
   off <- which(d[-n_weeks] != ref[-n_weeks])
   if (length(off) > 0) {
     problems <- c(problems, sprintf(
-      "%s: %s is not on the reference weekly grid - layer 1 is %s (expected %s), %d of %d layers differ. Rebuild it with the 1980..2019 command in cdo.sh.",
+      "%s: %s is not on the reference weekly grid - layer 1 is %s (expected %s), %d of %d layers differ. Rebuild it with its cdo.sh recipe.",
       nm, j$master, format(d[1]), format(ref[1]), length(off), n_weeks - 1L))
     next
   }

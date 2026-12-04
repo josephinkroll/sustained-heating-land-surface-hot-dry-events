@@ -1,5 +1,6 @@
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(ncdf4)
 library(data.table)
 library(dplyr)
@@ -11,7 +12,6 @@ library(cowplot)
 source(file.path(cdh$code_dir, "5_grouped_analyses/shared/grouping_schemes.R"))
 source(file.path(cdh$code_dir, "5_grouped_analyses/shared/dry_event_stats.R"))
 
-`%||%` <- function(x, y) if (is.null(x)) y else x
 
 # =============================================================================
 # ridgeline_diff_vars_core.R -- per-group ridgeline charts for any grouping

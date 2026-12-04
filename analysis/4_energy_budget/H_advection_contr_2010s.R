@@ -1,5 +1,6 @@
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(terra)
 library(ncdf4)
 library(parallel)
@@ -24,16 +25,13 @@ library(parallel)
 #   Rscript H_advection_contr_2010s.R blh=1000,1500,2000 run_adv=FALSE
 #   Rscript H_advection_contr_2010s.R                      # defaults below
 #
-# Cost (measured 2026-09-26):
-#   blh=1500 (H + advection): ~7 min, ~23 GB RAM peak when the existing
-#     dadv_10_prefix.nc and wadv_10[_abs]_Kperweek.nc are present, so only the
-#     hot-week extraction runs.
-#   If the daily advection has to be computed: ~1 h, ~190 GB RAM peak, 4 cores,
-#     plus ~15 GB (daily) + 2 x 2.2 GB (weekly) of new files in
-#     daily_ts/advection/ (under CDH_DATA_DIR). The script stops before this step if less
-#     than min_free_gb of RAM is available.
+# Long job (first run only): the daily advection (written once to daily_ts/advection/
+#   dadv_10_prefix.nc and wadv_10[_abs]_Kperweek.nc under CDH_DATA_DIR). It holds
+#   the daily 2010s fields in memory; the script stops before it if less than
+#   min_free_gb of RAM is available. Later runs reuse these files and only do the
+#   hot-week extraction.
 #   cdo prints an "HDF5-DIAG ... Not an HDF5 file" block for each weekly
-#   averaging step; it is harmless (cdo still exits 0, results verified).
+#   averaging step; it is harmless (cdo still exits 0).
 #
 # Outputs (plotting_output/ under CDH_DATA_DIR, see analysis/paths.env):
 #   abs_H_contr_10_blh<blh>.nc
@@ -54,8 +52,8 @@ params <- list(
   adv_variants   = c("signed", "abs"),  # weekly mean of adv and/or of |adv|
   n_cores_H      = 2,        # apply_to_raster_blocks()
   n_cores_focal  = 4,        # focal() in the daily advection
-  min_free_gb    = 220       # refuse to start a NEW daily advection run below this
-                             # much available RAM (the run peaks at ~190 GB)
+  min_free_gb    = 220       # GB; the daily advection is not started with less
+                             # available RAM than this
 )
 
 # Command-line overrides: key=value, vectors comma-separated
@@ -105,87 +103,6 @@ cat("Highest hot-week index:", max_hw_idx, "\n")
 # ------------------------------------------------------------------------ #
 # !!! ---------------------------- Helpers ------------------------------ !!! #
 
-# paralleized apply to raster function (unchanged from dryevents_detection.R / hot_week_detection.R)
-apply_to_raster_blocks <- function(raster, fun, block_size = 10, context = NULL, n_cores = 1, ...) {
-  n_rows     <- nrow(raster)
-  n_cols     <- ncol(raster)
-  extra_args <- list(...)
-
-  # If context is the output of apply_to_raster_blocks (a list of
-  # list(cell_id=..., result=...) entries, possibly with NULL gaps), re-index
-  # it by cell_id and unwrap result so context[[cell_id]] gives the value directly.
-  if (!is.null(context) && length(context) > 0L) {
-    non_null <- Filter(Negate(is.null), context)
-    if (length(non_null) > 0L && is.list(non_null[[1L]]) && !is.null(non_null[[1L]]$cell_id)) {
-      max_id     <- max(sapply(non_null, function(x) x$cell_id))
-      ctx_lookup <- vector("list", max_id)
-      for (item in non_null) ctx_lookup[[item$cell_id]] <- item$result
-      context <- ctx_lookup
-    }
-  }
-
-  row_starts <- seq(1, n_rows, by = block_size)
-  n_blocks   <- length(row_starts)
-
-  # Computation only — receives a plain matrix, never touches the raster object
-  process_block <- function(block) {
-    block_results <- vector("list", nrow(block$v))
-    for (j in seq_len(nrow(block$v))) {
-      cell_id   <- block$cell_start + j - 1L
-      call_args <- if (is.null(context)) {
-        c(list(block$v[j, ]), extra_args)
-      } else {
-        c(list(block$v[j, ], context[[cell_id]]), extra_args)
-      }
-      result <- do.call(fun, call_args)
-
-      if (!is.null(result) && !(inherits(result, "data.frame") && nrow(result) == 0L)) {
-        block_results[[j]] <- list(cell_id = cell_id, result = result)
-      }
-    }
-    block_results
-  }
-
-  all_results <- list()
-
-  # Process n_cores blocks at a time: read sequentially, compute in parallel
-  batch_starts <- seq(1, n_blocks, by = max(1L, n_cores))
-
-  for (bi in seq_along(batch_starts)) {
-    batch_idx <- seq(batch_starts[bi], min(batch_starts[bi] + n_cores - 1L, n_blocks))
-
-    # Sequential I/O: read each block as a plain matrix in the parent process
-    batch_blocks <- lapply(batch_idx, function(b) {
-      start_row <- row_starts[b]
-      end_row   <- min(start_row + block_size - 1L, n_rows)
-      list(
-        v          = terra::values(raster, row = start_row, nrows = end_row - start_row + 1L),
-        start_row  = start_row,
-        end_row    = end_row,
-        cell_start = (start_row - 1L) * n_cols + 1L
-      )
-    })
-
-    # Parallel compute: workers only see plain R matrices, no terra object
-    batch_results <- if (n_cores > 1) {
-      parallel::mclapply(batch_blocks, process_block, mc.cores = n_cores)
-    } else {
-      lapply(batch_blocks, process_block)
-    }
-
-    # Report progress and accumulate results
-    for (k in seq_along(batch_idx)) {
-      b <- batch_idx[k]
-      cat("Processed rows", row_starts[b], "to",
-          min(row_starts[b] + block_size - 1L, n_rows),
-          sprintf("[batch %d/%d]\n", bi, length(batch_starts)))
-    }
-
-    all_results <- c(all_results, do.call(c, batch_results))
-  }
-
-  Filter(Negate(is.null), all_results)
-}
 
 # Cell-centre coordinates of a raster
 raster_coords <- function(r) {
@@ -255,23 +172,6 @@ if (params$run_H) {
     return(list(mean = mean(ind, na.rm = TRUE), values = ind))
   }
 
-  # Helper function to create matrix from apply_to_raster_blocks output
-  create_matrix_from_list <- function(ex_list, nr, nc) {
-    vals_matrix <- matrix(NA, nrow = nr, ncol = nc)
-
-    cell_ids <- sapply(ex_list, function(x) if (!is.null(x)) x$cell_id else NA_integer_)
-    means <- sapply(ex_list, function(x) if (!is.null(x)) x$result$mean else NA_real_)
-
-    valid <- !is.na(cell_ids)
-    cell_ids <- cell_ids[valid]
-    means <- means[valid]
-
-    row_idx <- ((cell_ids - 1) %/% nc) + 1
-    col_idx <- ((cell_ids - 1) %% nc) + 1
-    vals_matrix[cbind(row_idx, col_idx)] <- means
-
-    return(vals_matrix)
-  }
 
   nr <- nrow(abs_sshf_10)
   nc <- ncol(abs_sshf_10)
@@ -287,7 +187,7 @@ if (params$run_H) {
                                                blh = blh_i, roh_air = roh_air, cp_air = cp_air,
                                                block_size = 10, n_cores = params$n_cores_H)
       # t(): [lat x lon] -> [lon x lat] for ncvar_put
-      H_mats[[paste0("H_contribution_10_", wt)]] <- t(create_matrix_from_list(dT_dt_abs_H_10, nr, nc))
+      H_mats[[paste0("H_contribution_10_", wt)]] <- t(create_matrix_from_list(dT_dt_abs_H_10, nr, nc, extract = "mean"))
       summarise_map(wt, H_mats[[length(H_mats)]])
       rm(dT_dt_abs_H_10); gc()
     }
@@ -343,17 +243,17 @@ if (params$run_adv) {
 
     stopifnot(file.exists(t2m_path), file.exists(u_path), file.exists(v_path))
 
-    # Server is shared (503 GB): don't start if the ~190 GB peak would not fit
+    # Stop here if not enough RAM is available (see min_free_gb above)
     mem_avail_gb <- as.numeric(sub("\\D*(\\d+).*", "\\1",
                                    grep("^MemAvailable", readLines("/proc/meminfo"), value = TRUE))) / 1024^2
     cat(sprintf("Available RAM: %.0f GB (need >= %g GB)\n", mem_avail_gb, params$min_free_gb))
     if (mem_avail_gb < params$min_free_gb)
-      stop(sprintf("Only %.0f GB RAM available; the daily advection peaks at ~190 GB. ",
-                   mem_avail_gb),
+      stop(sprintf("Only %.0f GB RAM available, min_free_gb is %g. ",
+                   mem_avail_gb, params$min_free_gb),
            "Try again later (or lower min_free_gb= if you are sure).")
 
-    # /tmp is the shared ROOT filesystem (437 GB, all users).
-    terra_tmp <- "/tmp/terra_jk1375_daily10"
+    # terra temporary files (chunks of the gradient fields), deleted after use
+    terra_tmp <- file.path(tempdir(), "terra_daily10")
     dir.create(terra_tmp, showWarnings = FALSE)
     terraOptions(tempdir = terra_tmp, memfrac = 0.75, progress = 10)
 

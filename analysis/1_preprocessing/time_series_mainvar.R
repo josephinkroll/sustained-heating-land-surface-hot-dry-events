@@ -1,65 +1,44 @@
+# =============================================================================
+# Stage 1 - percentile series of soil moisture and maximum temperature (see analysis/how_to_run.md).
+#
+# Reads   weekly_ts/era5land_sm/wsmtot_19802019_masked.nc   total soil moisture, freeze-masked
+#         weekly_ts/t2m_max/wt2m_max_19802019_masked.nc     weekly maximum 2 m temperature, freeze-masked
+# Writes  the percentile of every week within the 1980-2019 record of its cell (compute_perc()), split by decade:
+#           weekly_ts/era5land_sm/SM_pct_<dec>.nc, weekly_ts/t2m_max/t2m_max_pct_<dec>.nc   (<dec> = 80, 90, 00, 10)
+#         the input of 2_event_detection/dryevents_hotweeks_detection.R.
+# Long job: run in tmux.
+# =============================================================================
+
 # paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
 source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
+source(file.path(cdh$code_dir, "cdh_functions.R"))   # shared helper functions
 library(terra)
-library(ncdf4)
 
-compute_perc <- function(x) {
-  n <- sum(!is.na(x))                   # valid observations for this cell
-  if (n == 0 || n < 0.5*length(x)) return(rep(NA_real_, length(x)))
-  rank(x, ties.method = "max", na.last = "keep") / n * 100
-}
 SMtot_rast <- rast(file.path(cdh$weekly_dir, "era5land_sm/wsmtot_19802019_masked.nc"))
-
-
 time_idx <- time(SMtot_rast)
+
 idx_80 <- as.Date(time_idx) >= as.Date("1980-01-01") & as.Date(time_idx) <= as.Date("1989-12-31")
 idx_90 <- as.Date(time_idx) >= as.Date("1990-01-01") & as.Date(time_idx) <= as.Date("1999-12-31")
 idx_00 <- as.Date(time_idx) >= as.Date("2000-01-01") & as.Date(time_idx) <= as.Date("2009-12-31")
 idx_10 <- as.Date(time_idx) >= as.Date("2010-01-01") & as.Date(time_idx) <= as.Date("2019-12-31")
 
+# ---- soil moisture ----------------------------------------------------------
+SM_pct <- app(SMtot_rast, compute_perc)
+names(SM_pct) <- time_idx
 
-snr_rast <- rast(file.path(cdh$weekly_dir, "net_rad/wnet_rad_19802019.nc"))
-snr_rast <- snr_rast[[1:2088]]
+writeCDF(SM_pct[[which(idx_80)]], file.path(cdh$weekly_dir, "era5land_sm/SM_pct_80.nc"), overwrite=TRUE, compression=2)
+writeCDF(SM_pct[[which(idx_90)]], file.path(cdh$weekly_dir, "era5land_sm/SM_pct_90.nc"), overwrite=TRUE, compression=2)
+writeCDF(SM_pct[[which(idx_00)]], file.path(cdh$weekly_dir, "era5land_sm/SM_pct_00.nc"), overwrite=TRUE, compression=2)
+writeCDF(SM_pct[[which(idx_10)]], file.path(cdh$weekly_dir, "era5land_sm/SM_pct_10.nc"), overwrite=TRUE, compression=2)
+rm(SM_pct)
 
-H_rast <- rast(file.path(cdh$weekly_dir, "gleam42a_H/wgleam_H_19802019.nc"))
-H_rast <- H_rast[[1:2088]]
+# ---- maximum 2 m temperature ------------------------------------------------
+t2m_max_rast <- rast(file.path(cdh$weekly_dir, "t2m_max/wt2m_max_19802019_masked.nc"))  # 2088 layers, one per week
+t2m_max_pct <- app(t2m_max_rast, compute_perc)
+names(t2m_max_pct) <- time_idx
 
-EF_rast <- rast(file.path(cdh$weekly_dir, "gleam42a_ef/wgleam_ef_19802019.nc"))
-EF_rast <- EF_rast[[1:2088]]
-
-snr_pct <- app(snr_rast, compute_perc)
-names(snr_pct) <- time_idx
-
-H_pct <- app(H_rast, compute_perc)
-names(H_pct) <- time_idx
-
-EF_pct <- app(EF_rast, compute_perc)
-names(EF_pct) <- time_idx
-
-#save as .nc files
-idx_list <- list("80" = idx_80, "90" = idx_90, "00" = idx_00, "10" = idx_10)
-
-base <- cdh$weekly_dir
-
-save_subset <- function(r, idx, path) {
-  if (!file.exists(path))
-    writeCDF(r[[which(idx)]], path, overwrite = TRUE, compression = 2,
-             chunksizes = c(ncol(r), nrow(r), 1))
-}
-
-# for snr
-for (code in names(idx_list)) {
-  save_subset(snr_pct,  idx_list[[code]], file.path(base, sprintf("net_rad/snr_pct_%s.nc", code)))
-}
-
-# for H
-for (code in names(idx_list)) {
-  save_subset(H_pct,  idx_list[[code]], file.path(base, sprintf("gleam42a_H/H_pct_%s.nc", code)))
-}
-
-# for ef
-for (code in names(idx_list)) {
-  save_subset(EF_pct,  idx_list[[code]], file.path(base, sprintf("gleam42a_ef/ef_pct_%s.nc", code)))
-}
-
-rm(list=ls())
+writeCDF(t2m_max_pct[[which(idx_80)]], file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_80.nc"), overwrite=TRUE, compression=2)
+writeCDF(t2m_max_pct[[which(idx_90)]], file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_90.nc"), overwrite=TRUE, compression=2)
+writeCDF(t2m_max_pct[[which(idx_00)]], file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_00.nc"), overwrite=TRUE, compression=2)
+writeCDF(t2m_max_pct[[which(idx_10)]], file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_10.nc"), overwrite=TRUE, compression=2)
+rm(t2m_max_pct)

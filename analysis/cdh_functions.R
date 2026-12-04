@@ -1,19 +1,42 @@
-# paths: analysis/paths.env (run from the repository root, or set CDH_ROOT)
-source(file.path(Sys.getenv("CDH_ROOT", "."), "analysis", "cdh_config.R"))
-library(terra)
-library(ncdf4)
-
-load(file.path(cdh$rdata_dir, "dry_peaks_80_90_00_10.RData"))
-load(file.path(cdh$rdata_dir, "hot_weeks_80_90_00_10.RData"), verbose = T)
-
-
-t2m_max_pct_80 <- rast(file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_80.nc"))
-t2m_max_pct_90 <- rast(file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_90.nc"))
-t2m_max_pct_00 <- rast(file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_00.nc"))
-t2m_max_pct_10 <- rast(file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_10.nc"))
+# =============================================================================
+# Helper functions shared by the analysis scripts. Every script that needs one of them sources this file
+# right after cdh_config.R:
+#   source(file.path(cdh$code_dir, "cdh_functions.R"))
+#
+# Cell ids: the functions that work per grid cell number the cells row-major, from the top-left corner
+# (cell_id = (row - 1) * ncol + col), the same numbering terra uses.
+# =============================================================================
 
 
-# paralleized apply to raster function: 
+# ---- general -------------------------------------------------------------------
+
+# x if it is not NULL, otherwise y
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
+
+# ---- weekly series -------------------------------------------------------------
+
+# Percentile (0-100] of every week within the series of one cell (rank-based, ties get the highest rank).
+# Cells with fewer than 50 % valid weeks are set to NA.
+compute_perc <- function(x) {
+  n <- sum(!is.na(x))                   # valid observations for this cell
+  if (n == 0 || n < 0.5*length(x)) return(rep(NA_real_, length(x)))
+  rank(x, ties.method = "max", na.last = "keep") / n * 100
+}
+
+# Writes the layers idx (logical) of raster r to path, unless path already exists.
+save_subset <- function(r, idx, path) {
+  if (!file.exists(path))
+    writeCDF(r[[which(idx)]], path, overwrite = TRUE, compression = 2,
+             chunksizes = c(ncol(r), nrow(r), 1))
+}
+
+
+# ---- block-wise processing of a raster -----------------------------------------
+
+# Applies fun to the time series of every cell, reading the raster in blocks of block_size rows.
+# Returns a list of list(cell_id, result) (cells with a NULL result are dropped). If context is such a
+# list (e.g. the dry events), the matching entry is passed to fun as its second argument.
 apply_to_raster_blocks <- function(raster, fun, block_size = 10, context = NULL, n_cores = 1, ...) {
   n_rows     <- nrow(raster)
   n_cols     <- ncol(raster)
@@ -95,6 +118,83 @@ apply_to_raster_blocks <- function(raster, fun, block_size = 10, context = NULL,
   Filter(Negate(is.null), all_results)
 }
 
+# Turns an apply_to_raster_blocks() result into a [row, col] matrix of result[[extract]] (NA elsewhere).
+create_matrix_from_list <- function(ex_list, nr, nc, extract = "median") {
+  vals_matrix <- matrix(NA, nrow = nr, ncol = nc)
+
+  cell_ids <- sapply(ex_list, function(x) if (!is.null(x)) x$cell_id else NA_integer_)
+  extracted_values <- sapply(ex_list, function(x) if (!is.null(x)) x$result[[extract]] else NA_real_)
+
+  valid <- !is.na(cell_ids)
+  cell_ids <- cell_ids[valid]
+  extracted_values <- extracted_values[valid]
+
+  row_idx <- ((cell_ids - 1) %/% nc) + 1
+  col_idx <- ((cell_ids - 1) %% nc) + 1
+  vals_matrix[cbind(row_idx, col_idx)] <- extracted_values
+
+  return(vals_matrix)
+}
+
+
+# ---- dry events and hot weeks --------------------------------------------------
+
+# Dry events of one cell: returns a data.frame with the start, peak and end index of every event,
+# 0 if the cell has no week at or below t, NA if the cell has no valid observation.
+detect_dry <- function(x, t) {
+  # Handle edge case: no valid observations
+  if(sum(!is.na(x)) == 0) return(NA)
+
+  output <- data.frame(start = integer(), peak = integer(), end = integer())
+  count <- 1
+
+  # If no weeks below threshold, return 0 events
+  dry_indices <- which(x <= t)
+  if(length(dry_indices) == 0) return(as.numeric(0))
+
+  # Main detection loop
+  repeat {
+    # Find all remaining weeks below threshold
+    dry_indices <- which(x <= t)
+
+    # Break if no more dry weeks
+    if(length(dry_indices) == 0) break
+
+    # Find the driest week (minimum SM value)
+    dry_index <- dry_indices[which.min(x[dry_indices])]
+
+    # Find start boundary: go backwards until SM >= 10, NA, or series start
+    start_idx <- dry_index
+    i <- dry_index - 1
+    while(i >= 1) {
+      value <- x[i]
+      if(is.na(value) || value >= 10) break
+      start_idx <- i
+      i <- i - 1
+    }
+
+    # Find end boundary: go forwards until SM >= 10, NA, or series end
+    end_idx <- dry_index
+    i <- dry_index + 1
+    while(i <= length(x)) {
+      value <- x[i]
+      if(is.na(value) || value >= 10) break
+      end_idx <- i
+      i <- i + 1
+    }
+
+    # Save start, peak, and end indices
+    output[count, ] <- c(start_idx, dry_index, end_idx)
+
+    # Mark the entire event as NaN (prevents re-detection)
+    x[start_idx:end_idx] <- NaN
+    count <- count + 1
+  }
+
+  return(output)
+}
+
+# Hot weeks of one cell: for every dry event, the indices of its onset and persistence weeks.
 detect_and_classify_hot_weeks <- function(temp, dry_events, t = 95) {
 
   # Return empty result if temperature series is all NA, or if detect_dry()
@@ -145,13 +245,6 @@ detect_and_classify_hot_weeks <- function(temp, dry_events, t = 95) {
   return(list(onset = onset, persistence = persistence))
 }
 
-hot_weeks_80 <- apply_to_raster_blocks(t2m_max_pct_80, detect_and_classify_hot_weeks, block_size = 10, context = dry_events_80, t = 95, n_cores = 2)
-hot_weeks_90 <- apply_to_raster_blocks(t2m_max_pct_90, detect_and_classify_hot_weeks, block_size = 10, context = dry_events_90, t = 95, n_cores = 2)
-hot_weeks_00 <- apply_to_raster_blocks(t2m_max_pct_00, detect_and_classify_hot_weeks, block_size = 10, context = dry_events_00, t = 95, n_cores = 2)
-hot_weeks_10 <- apply_to_raster_blocks(t2m_max_pct_10, detect_and_classify_hot_weeks, block_size = 10, context = dry_events_10, t = 95, n_cores = 2)
-
-
-
 # For each dry event, counts hot weeks (onset + persistence) in the start-to-peak
 # window and expresses them as a percentage of that window length.
 # d: one element of a dry_events apply_to_raster_blocks output (list(cell_id, result))
@@ -186,77 +279,29 @@ compute_hot_week_fraction <- function(d, h) {
   list(cell_id = d$cell_id, result = list(median = median(fracs, na.rm = TRUE), values = fracs))
 }
 
-hot_frac_80 <- Map(compute_hot_week_fraction, dry_events_80, hot_weeks_80)
-hot_frac_90 <- Map(compute_hot_week_fraction, dry_events_90, hot_weeks_90)
-hot_frac_00 <- Map(compute_hot_week_fraction, dry_events_00, hot_weeks_00)
-hot_frac_10 <- Map(compute_hot_week_fraction, dry_events_10, hot_weeks_10)
 
-# ----------------------------------------------- #
-###### Save as netcdf file to plot it in python #####
-# Load reference raster for coordinates
-t2m_max_pct_80 <- rast(file.path(cdh$weekly_dir, "t2m_max/t2m_max_pct_80.nc"))
-nr <- nrow(t2m_max_pct_80)
-nc <- ncol(t2m_max_pct_80)
+# ---- changes at hot weeks ------------------------------------------------------
 
-# Extract extent and resolution
-ext <- ext(t2m_max_pct_80)
-res_x <- res(t2m_max_pct_80)[1]
-res_y <- res(t2m_max_pct_80)[2]
+# Week-to-week change x[week] - x[week - 1] at the hot weeks of one cell (week_type "onset" or
+# "persistence"). Returns list(median, diffs); NULL if the cell has no hot-week entry, fill_val if it
+# has no week of this type.
+diff_hmvar <- function(x, hot_weeks_result, week_type = "onset", fill_val = NA_real_) {
 
-# Create coordinate vectors
-lons <- seq(ext$xmin + res_x/2, ext$xmax - res_x/2, length.out = nc)
-lats <- seq(ext$ymax - res_y/2, ext$ymin + res_y/2, length.out = nr)
+  if (is.null(hot_weeks_result)) return(NULL)   # cell not in hot_weeks → drop
 
-# Helper function to create matrix from hot_frac list
-create_matrix_from_hot_frac <- function(hot_frac, nr, nc) {
-  vals_matrix <- matrix(NA, nrow = nr, ncol = nc)
-  
-  cell_ids <- sapply(hot_frac, function(x) if (!is.null(x)) x$cell_id else NA_integer_)
-  medians <- sapply(hot_frac, function(x) if (!is.null(x)) x$result$median else NA_real_)
-  
-  valid <- !is.na(cell_ids)
-  cell_ids <- cell_ids[valid]
-  medians <- medians[valid]
-  
-  row_idx <- ((cell_ids - 1) %/% nc) + 1
-  col_idx <- ((cell_ids - 1) %% nc) + 1
-  vals_matrix[cbind(row_idx, col_idx)] <- medians
-  
-  return(vals_matrix)
+  n_time <- length(x)
+  wks    <- unlist(hot_weeks_result[[week_type]])
+  wks    <- wks[!is.na(wks) & wks >= 2L & wks <= n_time]
+
+  if (length(wks) == 0L) {
+    return(list(median = fill_val, diffs = fill_val))   # in hot_weeks but no indices for this type
+  }
+
+  diffs <- x[wks] - x[wks - 1L]
+
+  if (all(is.na(diffs))) {
+    list(median = fill_val, diffs = fill_val)
+  } else {
+    list(median = median(diffs, na.rm = TRUE), diffs = diffs)
+  }
 }
-
-# Create matrices for each decade
-mat_80 <- create_matrix_from_hot_frac(hot_frac_80, nr, nc)
-mat_90 <- create_matrix_from_hot_frac(hot_frac_90, nr, nc)
-mat_00 <- create_matrix_from_hot_frac(hot_frac_00, nr, nc)
-mat_10 <- create_matrix_from_hot_frac(hot_frac_10, nr, nc)
-
-dim_lon <- ncdim_def("lon", "degrees_east", lons)
-dim_lat <- ncdim_def("lat", "degrees_north", lats)
-
-# Define variables for each decade
-var_80 <- ncvar_def("hot_week_frac_1980s", "percent", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-var_90 <- ncvar_def("hot_week_frac_1990s", "percent", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-var_00 <- ncvar_def("hot_week_frac_2000s", "percent", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-var_10 <- ncvar_def("hot_week_frac_2010s", "percent", list(dim_lon, dim_lat),
-                     missval = NA_real_, prec = "float")
-
-# Create file with all variables
-ncfile <- nc_create(file.path(cdh$plot_dir, "hot_week_frac.nc"),
-                    list(var_80, var_90, var_00, var_10), force_v4 = FALSE)
-
-# Write all variables
-ncvar_put(ncfile, var_80, t(mat_80))
-ncvar_put(ncfile, var_90, t(mat_90))
-ncvar_put(ncfile, var_00, t(mat_00))
-ncvar_put(ncfile, var_10, t(mat_10))
-
-nc_close(ncfile)
-# ----------------------------------------------- #
-
-rm(dry_events_80, dry_events_90, dry_events_00, dry_events_10, t2m_max_pct_80, t2m_max_pct_90, t2m_max_pct_00, t2m_max_pct_10)
-
-save.image(file.path(cdh$rdata_dir, "hot_weeks_80_90_00_10.RData"))

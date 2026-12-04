@@ -16,7 +16,7 @@ source(file.path(cdh$code_dir, "5_grouped_analyses/diff_var_distributions/violin
 # (Humid/Transitional/Semi-arid/Arid). Scoped to THIS driver only -- overrides
 # a local copy of provider$labels rather than editing get_dryness_provider()
 # in grouping_schemes.R, so every other dryness-scheme script (ridgeline,
-# boxplot, dry_peak_lineplots, weeks_prior_peak_barplot) keeps showing the
+# boxplot, weeks_prior_peak_barplot) keeps showing the
 # numeric codes unless asked otherwise. provider$levels (the underlying
 # class CODES used for ordering/matching/detail-stat lookups) is untouched --
 # only the DISPLAY text changes.

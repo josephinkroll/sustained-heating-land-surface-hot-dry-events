@@ -60,7 +60,7 @@ lm_slope <- function(x, y) {
 # -----------------------------------------------------------------------
 # 1. Raw cache (same cache weeks_prior_peak_barplot_core.R sections 1-4
 #    build) -- must already exist (any weeks_prior_peak_barplot_*.R driver
-#    builds it on first run, ~7-15 min); this script does NOT rebuild it,
+#    builds it on its first run, a long job); this script does NOT rebuild it,
 #    it just stops with a clear message if it's missing or stale.
 # -----------------------------------------------------------------------
 stopifnot("raw cache missing -- run any weeks_prior_peak_barplot_*.R driver once first to build it" =

@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below."
+type: software
+title: "Code for: Sustained heating of the land surface as hot-dry events persist"
+version: 1.0.0
+date-released: 2026-12-04
+authors:
+  - family-names: Kroll
+    given-names: Josephin
+    affiliation: "University of Freiburg"
+    orcid: "https://orcid.org/0009-0005-2441-9257"
+repository-code: "https://github.com/josephinkroll/sustained-heating-land-surface-hot-dry-events"
+abstract: >-
+  Code to reproduce the analysis and figures of "Sustained heating of the land
+  surface as hot-dry events persist": detection of dry events and hot weeks
+  (onset and persistence) in weekly ERA5, ERA5-Land and GLEAM v4.2a data,
+  1980-2019, the week-to-week changes of the sensible heat flux, net radiation
+  and evaporative fraction at hot weeks, the contributions of the sensible heat
+  flux and of horizontal advection to the temperature change in the 2010s, and
+  analyses grouped by long-term dryness class and plant functional type.
+  Start with analysis/how_to_run.md.
+keywords:
+  - compound hot-dry events
+  - sensible heat flux
+  - evaporative fraction
+  - land-atmosphere interactions
+  - drought
+  - heatwaves
+license: MIT

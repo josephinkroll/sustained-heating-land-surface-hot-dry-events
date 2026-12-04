@@ -4,14 +4,14 @@ The scripts are grouped in six numbered stages; the stage number is the run orde
 earlier stages, so a stage cannot be skipped unless its outputs already exist. For the scientific background see the
 [README](../README.md).
 
-| Stage | Folder | Main outputs (`Data/CDH/` = `CDH_DATA_DIR`, `Rdata/cDH/revisions/` = `CDH_RDATA_DIR`, `Figures/cDH/revisions/` = `CDH_FIG_DIR`, set in [`paths.env`](paths.env)) |
+| Stage | Folder | Main outputs (`<CDH_DATA_DIR>`, `<CDH_RDATA_DIR>`, `<CDH_FIG_DIR>` = the directories set in [`paths.env`](paths.env)) |
 |---|---|---|
-| 1 | [`1_preprocessing/`](1_preprocessing/) | `Data/CDH/weekly_ts/**` weekly series and their decade splits (`*_{80,90,00,10}.nc`), `dryness_index/`; percentile series |
-| 2 | [`2_event_detection/`](2_event_detection/) | `Rdata/cDH/revisions/dry_peaks_80_90_00_10.RData`, `hot_weeks_80_90_00_10.RData`, `Data/CDH/plotting_output/hot_week_frac.nc` (+ `_decadal` versions) |
-| 3 | [`3_hot_week_changes/`](3_hot_week_changes/) | `Data/CDH/plotting_output/diff_{EF,H,snr}_{onset,persistence}.nc`, `diff_hm_var_{onset,persistence}_2010s.nc` |
-| 4 | [`4_energy_budget/`](4_energy_budget/) | `Data/CDH/plotting_output/abs_H_contr_10_blh<blh>.nc`, `adv_contr_2010s_daily*.nc` |
-| 5 | [`5_grouped_analyses/`](5_grouped_analyses/) | figures and tables in `Figures/cDH/revisions/` |
-| 6 | [`6_map_figures/`](6_map_figures/) | `Figures/cDH/revisions/manuscript_maps/{main,appendix}/`, regional statistics tables |
+| 1 | [`1_preprocessing/`](1_preprocessing/) | `<CDH_DATA_DIR>/weekly_ts/**` weekly series and their decade splits (`*_{80,90,00,10}.nc`), `dryness_index/`; percentile series |
+| 2 | [`2_event_detection/`](2_event_detection/) | `<CDH_RDATA_DIR>/dry_peaks_80_90_00_10.RData`, `hot_weeks_80_90_00_10.RData`, `<CDH_DATA_DIR>/plotting_output/hot_week_frac.nc` (+ `_decadal` versions) |
+| 3 | [`3_hot_week_changes/`](3_hot_week_changes/) | `<CDH_DATA_DIR>/plotting_output/diff_{EF,H,snr}_{onset,persistence}.nc`, `diff_hm_var_{onset,persistence}_2010s.nc` |
+| 4 | [`4_energy_budget/`](4_energy_budget/) | `<CDH_DATA_DIR>/plotting_output/abs_H_contr_10_blh<blh>.nc`, `adv_contr_2010s_daily*.nc` |
+| 5 | [`5_grouped_analyses/`](5_grouped_analyses/) | figures and tables in `<CDH_FIG_DIR>/` |
+| 6 | [`6_map_figures/`](6_map_figures/) | `<CDH_FIG_DIR>/manuscript_maps/{main,appendix}/`, regional statistics tables |
 
 ## Conventions
 
@@ -22,18 +22,18 @@ earlier stages, so a stage cannot be skipped unless its outputs already exist. F
   script begins by sourcing [`cdh_config.R`](cdh_config.R) from there, and `source()`s other scripts relative to it.
   The Python scripts read `paths.env` through [`6_map_figures/cdh_config.py`](6_map_figures/cdh_config.py) and can be
   started from anywhere; shell commands get the variables with `source analysis/load_paths.sh`.
-- **R:** `source /home/sysadmin/miniconda3/bin/activate r_env`, then `Rscript analysis/<stage>/<script>.R` from the
-  repository root (R 4.2.0, packages in the README).
-- **Python:** 3.14, server interpreter `/mnt/share/scratch/jk1375/environments/JK_py_env_IPC/bin/python`
-  (`CDH_PYTHON` in `paths.env`); use `MPLBACKEND=Agg` for headless runs.
-- **CDO:** `environments/cdo_env` (cdo 2.6.1, `CDH_CDO_BIN` in `paths.env`).
+- **R:** `Rscript analysis/<stage>/<script>.R` from the repository root (R 4.2.0, packages and versions in the
+  README).
+- **Python:** 3.14 (packages and versions in the README; `CDH_PYTHON` in `paths.env`); use `MPLBACKEND=Agg` for
+  headless runs.
+- **CDO:** cdo 2.6.1 on the PATH for `cdo.sh`; the R scripts call the executable set as `CDH_CDO_BIN` in `paths.env`.
 - **Shared functions.** Helper functions used by several scripts (percentile ranking `compute_perc`, block-wise
   processing `apply_to_raster_blocks`, dry-event and hot-week detection, hot-week fraction, change at hot weeks
   `diff_hmvar`, ...) are defined once in [`cdh_functions.R`](cdh_functions.R); the scripts `source()` it after
   `cdh_config.R`. Cell ids are row-major throughout.
 - **Long jobs.** These steps run long and are best started in `tmux` (or another session that survives a logout);
   each is marked "Long job" in its header:
-  - the weekly-mean blocks of `cdo.sh` (stage 1)
+  - `cdo.sh` (stage 1)
   - `time_series_mainvar.R` and `split_weekly_by_decade.R` (stage 1)
   - `dryevents_hotweeks_detection.R` and `dryevents_hotweeks_detection_decadal.R` (stage 2)
   - `diff_hm_var.R` and `diff_hm_var_suppl-fig.R` (stage 3)
@@ -50,25 +50,28 @@ earlier stages, so a stage cannot be skipped unless its outputs already exist. F
 
 ### `cdo.sh`
 
-A collection of recipes, **not** a script to run top to bottom: nearly every block is a commented-out `cdo` command
-that builds one input file. Open it in an interactive shell with the cdo environment active, uncomment and run the
-blocks you need, in this order. Weekly means are `cdo timselmean,7` over the merged daily record, so the 7-day weeks
-are anchored at 1980-01-01 and the first 2010s week (labelled 2010-01-01) spans 2009-12-29 to 2010-01-04.
+Builds the weekly input series with `cdo`, one command per file. With cdo on the PATH, run it as a whole
+(`bash analysis/1_preprocessing/cdo.sh`; it reads `paths.env` itself and creates its output folders below
+`<CDH_DATA_DIR>`), or run single commands after `source analysis/load_paths.sh`. Two steps need outputs of later
+scripts and are therefore commented out in the file: the weekly averaging of the daily advection (done by
+`H_advection_contr_2010s.R`, stage 4) and the freeze mask for SoMo.ml (see the FLUXCOM variant in stage 5). Weekly
+means are `cdo timselmean,7` over the merged daily record, so the 7-day weeks are anchored at 1980-01-01 and the first
+2010s week (labelled 2010-01-01) spans 2009-12-29 to 2010-01-04.
 
 Every weekly master starts on 1980-01-01, so week k is the same 7 days in every file. Each was built from all daily
 years available for its product (ERA5 / ERA5-Land 1980-2019, ERA5 radiation 1980-2023, ERA5 precipitation 1980-2022,
 GLEAM v4.2a 1980-2024); despite the `_19802019` names, the analysis uses only the first 2088 weeks (1980-2019).
 
-| Block | Output in `Data/CDH/weekly_ts/` |
+| Block | Output in `<CDH_DATA_DIR>/weekly_ts/` |
 |---|---|
 | Weekly means of daily ERA5 / GLEAM fields: 2 m temperature max and mean, GLEAM H, GLEAM E, ssrd, z500, precipitation, thermal radiation (stru), net radiation, 10 m wind u/v, total cloud cover, ERA5 LE and H | `t2m_max/wt2m_max_19802019.nc`, `t2m_mean/wt2m_mean_19802019.nc`, `gleam42a_H/wgleam_H_19802019.nc`, `gleam42a_et/wgleam_et_19802019.nc`, `ssrd/`, `era5_z/`, `era5_precip/`, `stru/`, `net_rad/wnet_rad_19802019.nc`, `wind_u/`, `wind_v/`, `era5_tcc/`, `era5_et/`, `era5_H/` |
 | Total soil moisture: ERA5-Land layers 1-3 weighted 0.07 / 0.21 / 0.72 | `era5land_sm/wsmtot_19802019.nc` |
 | Evaporative fraction: E x 28.36 = LE, then EF = LE / (LE + H) | `gleam42a_ef/wgleam_le_19802019.nc`, `gleam42a_ef/wgleam_ef_19802019.nc` |
 | Freeze mask: 1 = non-frozen, 0 = 3-week running-mean 2 m temperature <= 3 degC (first two weeks set to 0) | `t2m_mean/freeze_mask_filled.nc` |
 | Apply the freeze mask (`cdo ifthen`) to maximum temperature and soil moisture | `t2m_max/wt2m_max_19802019_masked.nc`, `era5land_sm/wsmtot_19802019_masked.nc` |
-| Static field: dryness index = timmean(net radiation) / timmean(precipitation), both over weeks 1-2088 (1980-2019) | `Data/CDH/dryness_index/DI_19802019.nc` |
-| Long-term means over the non-frozen weeks 1-2088 of H, LE and net radiation, and the non-frozen share of weeks (input of `6_map_figures/make_ltmean_1980_2019.py`) | `Data/CDH/plotting_output/regional_stats/ar6_test/ltmean/` |
-| 2010s only, for stage 4: absolute weekly H; daily ERA5 u10, v10 and mean 2 m temperature | `gleam42a_H/sshf_10_abs.nc`, `Data/CDH/daily_ts/{wind_u,wind_v,t2m_mean}/*_10_prefix.nc` |
+| Static field: dryness index = timmean(net radiation) / timmean(precipitation), both over weeks 1-2088 (1980-2019) | `<CDH_DATA_DIR>/dryness_index/DI_19802019.nc` |
+| Long-term means over the non-frozen weeks 1-2088 of H, LE and net radiation, and the non-frozen share of weeks (input of `6_map_figures/make_ltmean_1980_2019.py`) | `<CDH_DATA_DIR>/plotting_output/regional_stats/ar6_test/ltmean/` |
+| 2010s only, for stage 4: absolute weekly H; daily ERA5 u10, v10 and mean 2 m temperature | `gleam42a_H/sshf_10_abs.nc`, `<CDH_DATA_DIR>/daily_ts/{wind_u,wind_v,t2m_mean}/*_10_prefix.nc` |
 | 2010s only, independent data: SoMo.ml soil moisture, FLUXCOM H (8-daily, shifted to week centres) | `somo_sm/wsmtot_20102019.nc`, `fluxcom_H/` |
 
 ### `time_series_mainvar.R`
@@ -82,8 +85,7 @@ of stage 2.1.
 ### `split_weekly_by_decade.R`
 
 Cuts the 40-year weekly series from `cdo.sh` into the four decades (1980s, 1990s, 2000s, 2010s) that stages 2-4 read,
-as `<prefix>_80.nc`, `_90.nc`, `_00.nc`, `_10.nc` (522, 522, 521 and 523 weeks). Run it after the `cdo.sh` blocks,
-including the freeze-mask step. A week belongs to the decade of its date stamp; the layer numbers are decided once, on
+as `<prefix>_80.nc`, `_90.nc`, `_00.nc`, `_10.nc` (522, 522, 521 and 523 weeks). Run it after `cdo.sh`. A week belongs to the decade of its date stamp; the layer numbers are decided once, on
 the masked soil-moisture series, and cut from every master, which is only valid if all masters share the same weekly
 grid. The script therefore compares the date stamps of every master with the reference first (headers only, nothing is
 read or written yet), does the same for decade files that already exist, and stops before writing anything if a master
@@ -113,10 +115,10 @@ the README). Both are long jobs; run them in tmux.
 
 | # | Script | Reads | Writes |
 |---|---|---|---|
-| 2.1 | `dryevents_hotweeks_detection.R` | percentile series `era5land_sm/SM_pct_<dec>.nc`, `t2m_max/t2m_max_pct_<dec>.nc` (made by `time_series_mainvar.R`, stage 1) | in this order: (1) dry events in `Rdata/cDH/revisions/dry_peaks_80_90_00_10.RData` (objects `dry_events_80`, `_90`, `_00`, `_10`: start, peak and end week of every dry event, per cell); (2) hot weeks in `hot_weeks_80_90_00_10.RData` (objects `hot_weeks_80`, `_90`, `_00`, `_10`: per cell and dry event, the indices of the onset and persistence weeks); (3) `Data/CDH/plotting_output/hot_week_frac.nc` (median over dry events of the share of hot weeks between dry start and peak, per decade, in percent) |
+| 2.1 | `dryevents_hotweeks_detection.R` | percentile series `era5land_sm/SM_pct_<dec>.nc`, `t2m_max/t2m_max_pct_<dec>.nc` (made by `time_series_mainvar.R`, stage 1) | in this order: (1) dry events in `<CDH_RDATA_DIR>/dry_peaks_80_90_00_10.RData` (objects `dry_events_80`, `_90`, `_00`, `_10`: start, peak and end week of every dry event, per cell); (2) hot weeks in `hot_weeks_80_90_00_10.RData` (objects `hot_weeks_80`, `_90`, `_00`, `_10`: per cell and dry event, the indices of the onset and persistence weeks); (3) `<CDH_DATA_DIR>/plotting_output/hot_week_frac.nc` (median over dry events of the share of hot weeks between dry start and peak, per decade, in percent) |
 | 2.2 | `dryevents_hotweeks_detection_decadal.R` | decade-split, already masked weekly series `era5land_sm/w_smtot_<dec>.nc`, `t2m_max/wt2m_max_<dec>.nc` (made by `split_weekly_by_decade.R`, stage 1) | the decadal-threshold version (percentiles ranked within each decade) of 2.1: `dry_peaks_80_90_00_10_decadal.RData`, `hot_weeks_80_90_00_10_decadal.RData`, `hot_week_frac_decadal.nc` |
 
-Downstream scripts load the `Rdata/cDH/revisions/*.RData` files by name and expect the objects `dry_events_80/90/00/10`
+Downstream scripts load the `<CDH_RDATA_DIR>/*.RData` files by name and expect the objects `dry_events_80/90/00/10`
 (in `dry_peaks_80_90_00_10.RData`) and `hot_weeks_80/90/00/10` (in `hot_weeks_80_90_00_10.RData`).
 
 ---
@@ -127,7 +129,7 @@ Downstream scripts load the `Rdata/cDH/revisions/*.RData` files by name and expe
   `x[week] - x[week-1]` of H, net radiation and EF at the hot weeks, per cell (`diff_hmvar()` applied block-wise), and
   their median. Reads the stage-2 RData files and the decade files `gleam42a_H/sshf_<dec>.nc`,
   `net_rad/w_snr_<dec>.nc`, `gleam42a_ef/w_ef_<dec>.nc` (from `split_weekly_by_decade.R`, stage 1). Writes
-  `Rdata/cDH/revisions/diff_hm_var.RData` (objects `diff_<VAR>_<dec>_<phase>`; it also holds the dry events and hot
+  `<CDH_RDATA_DIR>/diff_hm_var.RData` (objects `diff_<VAR>_<dec>_<phase>`; it also holds the dry events and hot
   weeks, which `dryness_offset_diffs.R` in stage 5 reads) and the median maps
   `plotting_output/diff_{H,snr,EF}_{onset,persistence}.nc` (variables `diff_<VAR>_<phase>_<dec>`). Results that are
   already in `diff_hm_var.RData` are not computed again; delete the file to start over.
@@ -160,7 +162,7 @@ Rscript analysis/4_energy_budget/H_advection_contr_2010s.R blh=1000,1500,2000 ru
 | `run_H`, `run_adv` | switch the H part and the advection part on/off |
 | `adv_variants` | `signed`, `abs` or both (weekly mean of advection, or of its absolute value) |
 
-Outputs in `Data/CDH/plotting_output/`: `abs_H_contr_10_blh<blh>.nc` and
+Outputs in `<CDH_DATA_DIR>/plotting_output/`: `abs_H_contr_10_blh<blh>.nc` and
 `adv_contr_2010s_daily[_abs].nc` (variables `adv_contr_2010s_daily[_abs]_{onset,persistence}`).
 
 The first run computes the daily advection and writes it to `daily_ts/advection/` (`dadv_10_prefix.nc`,
@@ -198,7 +200,7 @@ bar charts.
 
 ### What to run
 
-| Analysis | Folder | Core | Drivers (run these) | Output in `Figures/cDH/revisions/` |
+| Analysis | Folder | Core | Drivers (run these) | Output in `<CDH_FIG_DIR>/` |
 |---|---|---|---|---|
 | Weeks-before-peak composite | `weeks_prior_peak/` | `weeks_prior_peak_barplot_core.R` | `weeks_prior_peak_barplot_{dryness,pft}.R`, `weeks_prior_peak_barplot_dryness_fluxcom.R` | `weeks_prior_peak_barplot_<scheme>_<var>.png`, area CSV |
 | ... as table | `weeks_prior_peak/` | - | `weeks_prior_peak_table_dryness.R` | `weeks_prior_peak_median_change_by_dryness.xlsx` |
@@ -210,7 +212,6 @@ Every driver has a short configuration block at the top (typically `plot_variabl
 numbers); edit the driver, not the core. To run one:
 
 ```bash
-source /home/sysadmin/miniconda3/bin/activate r_env
 Rscript analysis/5_grouped_analyses/diff_var_distributions/ridgeline_diff_vars_dryness_decades.R   # from the repository root
 ```
 
@@ -222,11 +223,13 @@ Rscript analysis/5_grouped_analyses/diff_var_distributions/ridgeline_diff_vars_d
   offset). Create them once with `weeks_prior_peak/dryness_offset_diffs.R` (loops over EF, H, snr; reads
   `diff_hm_var.RData` from stage 3; 2010s).
 - The weeks-before-peak analysis caches an intermediate result (`weeks_prior_peak_raw.rds`) in
-  `Rdata/cDH/revisions/` the first time any of its drivers runs (a long job); every later driver, for any scheme and
+  `<CDH_RDATA_DIR>/` the first time any of its drivers runs (a long job); every later driver, for any scheme and
   variable, reuses it, and so does `weeks_prior_peak_table_dryness.R`. To force a rebuild delete the `.rds`.
 - **FLUXCOM variant** (independent data: events from SoMo.ml, colours from FLUXCOM H): needs the 2010s SoMo.ml and
   FLUXCOM blocks of `cdo.sh`; run `weeks_prior_peak/fluxcom_SoMo_events.R` (writes `somo_events_10.RData`,
-  `hot_weeks_10_FluxCom_SoMo.RData`), then `fluxcom_offset_diffs.R`, then
+  `hot_weeks_10_FluxCom_SoMo.RData`). On its first run this script writes the 2010s freeze mask
+  `t2m_mean/freeze_mask_filled_10.nc` and then stops because the masked SoMo.ml series is missing: run the two
+  commented-out SoMo.ml freeze-mask lines of `cdo.sh`, then start the script again. Then run `fluxcom_offset_diffs.R`, then
   `weeks_prior_peak_barplot_dryness_fluxcom.R`. That driver passes its own cache and CSV paths on purpose, so it does
   not touch the ERA5-Land caches; keep those arguments.
 
@@ -250,7 +253,7 @@ MPLBACKEND=Agg python analysis/6_map_figures/manuscript_maps.py   # python = CDH
 
 - **`manuscript_maps.py`** (a `# %%` cell script; also runs cell by cell in VS Code or Jupyter) - every map, histogram
   and bar chart of the manuscript, with the IPCC AR6 region outlines on the maps, saved to
-  `Figures/cDH/revisions/manuscript_maps/main` and `/appendix`:
+  `<CDH_FIG_DIR>/manuscript_maps/main` and `/appendix`:
   main text - hot-week fraction 1980s-2010s (maps and histograms); H / advection / both as dominant temperature flux
   (2010s onset and persistence, maps and bar charts); absolute change in H, snr and EF (maps and histograms).
   Appendix - hot-week fraction with decadal thresholds; dryness index (map and histogram) and PFT; median temperature
@@ -259,7 +262,7 @@ MPLBACKEND=Agg python analysis/6_map_figures/manuscript_maps.py   # python = CDH
   changes. Inputs: `hot_week_frac.nc`, `hot_week_frac_decadal.nc`, `diff_*_{onset,persistence}.nc`,
   `diff_hm_var_*_2010s.nc`, `abs_H_contr_10_blh*.nc`, `adv_contr_2010s_daily_abs.nc`,
   `ltmean_1980_2019_nonfrozen.nc`, `DI_19802019.nc`.
-- **Regional statistics** (IPCC AR6 land regions; defaults write to `Data/CDH/plotting_output/regional_stats/ar6_test/`,
+- **Regional statistics** (IPCC AR6 land regions; defaults write to `<CDH_DATA_DIR>/plotting_output/regional_stats/ar6_test/`,
   override with `--dir`). Run in this order:
   1. `make_ltmean_1980_2019.py` - combines the long-term means of the "Long-term means" block of `cdo.sh` (H, net
      radiation, LE over the non-frozen weeks 1980-2019, and the non-frozen share) into
@@ -275,6 +278,8 @@ MPLBACKEND=Agg python analysis/6_map_figures/manuscript_maps.py   # python = CDH
 
 This is the place where re-running the code does not reproduce the existing files without human intervention.
 
-1. **`cdo.sh` is a recipe collection.** Blocks are commented out and must be run by hand (stage 1). The 2010s daily
-   inputs for stage 4 are selected from 2009-12-29 to 2019-12-30 in `cdo.sh`, whereas the stage-4 hot-week indices
-   reach week 523 and need data to 2019-12-31; check the date range before re-creating them.
+1. **2010s daily inputs.** The 2010s daily inputs for stage 4 are selected from 2009-12-29 to 2019-12-30 in
+   `cdo.sh`, whereas the stage-4 hot-week indices reach week 523 and need data to 2019-12-31; check the date range
+   before re-creating them.
+2. **SoMo.ml freeze mask.** The two SoMo.ml freeze-mask lines of `cdo.sh` are commented out and have to be run by hand
+   between two runs of `fluxcom_SoMo_events.R` (stage 5, FLUXCOM variant).

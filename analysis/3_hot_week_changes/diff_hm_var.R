@@ -4,10 +4,10 @@
 # For every decade and for onset and persistence weeks: per cell, the changes x[week] - x[week - 1] at the
 # hot weeks (diff_hmvar() in analysis/cdh_functions.R) and their median.
 #
-# Reads   Rdata/cDH/revisions/dry_peaks_80_90_00_10.RData, hot_weeks_80_90_00_10.RData   (stage 2)
+# Reads   <CDH_RDATA_DIR>/dry_peaks_80_90_00_10.RData, hot_weeks_80_90_00_10.RData   (stage 2)
 #         weekly_ts/gleam42a_H/sshf_<dec>.nc, net_rad/w_snr_<dec>.nc, gleam42a_ef/w_ef_<dec>.nc
 #         (decade files from 1_preprocessing/split_weekly_by_decade.R)
-# Writes  Rdata/cDH/revisions/diff_hm_var.RData
+# Writes  <CDH_RDATA_DIR>/diff_hm_var.RData
 #           objects diff_<VAR>_<dec>_<phase> (per cell: list(median, diffs)); the file also holds the dry
 #           events and hot weeks, which 5_grouped_analyses/weeks_prior_peak/dryness_offset_diffs.R reads
 #         plotting_output/diff_{H,snr,EF}_{onset,persistence}.nc

@@ -23,7 +23,7 @@ library(data.table)
 # would plot MJ values under a "W/m2" legend. The magnitude check below
 # stops on that (median |diff| is ~0.34 in MJ m-2 d-1 vs ~3 in W m-2).
 #
-# Outputs (Rdata/cDH/revisions/):
+# Outputs (<CDH_RDATA_DIR>/):
 #   offset_diffs_H_FluxCom.rds  data.table(cell_id, event_idx, category, offset, diff_value)
 #   somo_events_10.RData        dry_events_10 + hot_weeks_10 only (SoMo-based): the
 #                               barplot's peaks_path / hot_weeks_path. Loading the full

@@ -48,7 +48,7 @@ Run order, inputs, outputs and the manual steps are in [`analysis/how_to_run.md`
 ## Data
 
 Data are not stored in this repository. All inputs are public products; the scripts read them from a directory of raw
-products (on the ECOCLIM server `/mnt/share/data/...`) and write everything else to the directories set in
+products (`CDH_RAW_DIR`) and write everything else to the directories set in
 [`analysis/paths.env`](analysis/paths.env) (see below):
 
 | Input | Product | Used for |
@@ -63,13 +63,13 @@ products (on the ECOCLIM server `/mnt/share/data/...`) and write everything else
 | Dryness index | derived: mean net radiation / mean precipitation over 1980-2019 (ERA5) | dryness grouping |
 | AR6 land regions | IPCC AR6 via `regionmask` | regional statistics |
 
-Directory layout used by the scripts (the three output roots are `CDH_DATA_DIR`, `CDH_RDATA_DIR` and `CDH_FIG_DIR` in
-`analysis/paths.env`; the values in brackets are those on the ECOCLIM server):
+Directory layout used by the scripts (the three output roots, set in `analysis/paths.env`; written as
+`<CDH_DATA_DIR>/...` etc. in the documentation):
 
-- `CDH_DATA_DIR` (`/mnt/share/scratch/jk1375/Data/CDH/`) - weekly/daily series (`weekly_ts/`, `daily_ts/`),
-  `dryness_index/`, and `plotting_output/` (maps and tables that the figure scripts read)
-- `CDH_RDATA_DIR` (`/mnt/share/scratch/jk1375/Rdata/cDH/revisions/`) - intermediate R objects (event indices, caches)
-- `CDH_FIG_DIR` (`/mnt/share/scratch/jk1375/Figures/cDH/revisions/`) - figures and tables
+- `CDH_DATA_DIR` - weekly/daily series (`weekly_ts/`, `daily_ts/`), `dryness_index/`, and `plotting_output/` (maps
+  and tables that the figure scripts read)
+- `CDH_RDATA_DIR` - intermediate R objects (event indices, caches)
+- `CDH_FIG_DIR` - figures and tables
 
 ## Software
 
@@ -81,8 +81,8 @@ Tested with R 4.2.0 (`terra` 1.5.21, `ncdf4` 1.19, `data.table` 1.15.2, `ggplot2
 ## Running it on another machine
 
 All paths are collected in [`analysis/paths.env`](analysis/paths.env): the three output roots above, the raw-data
-directory, the PFT file, the grid template, and the `cdo`, `Rscript` and `python` executables. Edit those lines and
-nothing else in the code needs to change. An environment variable of the same name overrides the file, which is
+directory, the PFT file, the grid template, and the `cdo`, `Rscript` and `python` executables. Replace its
+`/path/to/...` placeholders with your own paths and nothing else in the code needs to change. An environment variable of the same name overrides the file, which is
 convenient for test runs (`CDH_FIG_DIR=/tmp/test Rscript ...`).
 
 - **R:** start the scripts from the repository root (`Rscript analysis/2_event_detection/dryevents_hotweeks_detection.R`) or set

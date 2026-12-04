@@ -20,8 +20,8 @@ source(file.path(cdh$code_dir, "5_grouped_analyses/weeks_prior_peak/weeks_prior_
 #   out_path_csv   -- the default would overwrite the ERA5-Land
 #                     weeks_prior_peak_area_pct_by_dryness.csv.
 #
-# Output: Figures/cDH/revisions/weeks_prior_peak_barplot_dryness_H_FluxCom.png
-#         Figures/cDH/revisions/weeks_prior_peak_area_pct_by_dryness_SoMo.csv
+# Output: <CDH_FIG_DIR>/weeks_prior_peak_barplot_dryness_H_FluxCom.png
+#         <CDH_FIG_DIR>/weeks_prior_peak_area_pct_by_dryness_SoMo.csv
 # =============================================================================
 
 rdata_dir   <- cdh$rdata_dir

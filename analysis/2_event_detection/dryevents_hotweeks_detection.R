@@ -8,10 +8,10 @@
 #           weekly_ts/era5land_sm/SM_pct_<dec>.nc, weekly_ts/t2m_max/t2m_max_pct_<dec>.nc   (<dec> = 80, 90, 00, 10)
 # Writes  1. dry events: every spell with a soil-moisture percentile <= 5 (peak = driest week; the spell
 #            starts/ends where the percentile is >= 10):
-#              Rdata/cDH/revisions/dry_peaks_80_90_00_10.RData   (objects dry_events_80, _90, _00, _10)
+#              <CDH_RDATA_DIR>/dry_peaks_80_90_00_10.RData   (objects dry_events_80, _90, _00, _10)
 #         2. hot weeks: weeks between dry-event start and peak with a t2m_max percentile >= 95, classified as
 #            onset (both preceding weeks < 95) or persistence (at least one preceding week >= 95):
-#              Rdata/cDH/revisions/hot_weeks_80_90_00_10.RData   (objects hot_weeks_80, _90, _00, _10)
+#              <CDH_RDATA_DIR>/hot_weeks_80_90_00_10.RData   (objects hot_weeks_80, _90, _00, _10)
 #         3. hot-week fraction: per cell, median over dry events of the share of hot weeks between dry start
 #            and peak, in percent:
 #              plotting_output/hot_week_frac.nc   (hot_week_frac_1980s, _1990s, _2000s, _2010s)

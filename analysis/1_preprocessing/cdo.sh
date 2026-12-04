@@ -6,7 +6,12 @@
 # first.
 [ -n "${BASH_SOURCE[0]:-}" ] && source "$(dirname "${BASH_SOURCE[0]}")/../load_paths.sh"
 
-conda activate environments/cdo_env
+# cdo must be on the PATH (e.g. activate a conda environment that contains cdo first).
+# The file runs top to bottom (bash analysis/1_preprocessing/cdo.sh); the two steps that need outputs of later
+# R scripts are commented out and marked below.
+
+# Output folders (cdo does not create them)
+mkdir -p $CDH_DATA_DIR/weekly_ts/{t2m_max,t2m_mean,gleam42a_et,gleam42a_H,gleam42a_ef,ssrd,era5_z,era5_precip,stru,net_rad,era5land_sm,era5_et,era5_H,era5_tcc,wind_u,wind_v,somo_sm,fluxcom_H} $CDH_DATA_DIR/dryness_index
 
 # Year ranges: the weekly masters were built from all daily years available per product
 # (ERA5 / ERA5-Land 1980-2019, ERA5 radiation 1980-2023, ERA5 precipitation 1980-2022,
@@ -48,7 +53,7 @@ cdo add -timselmean,7 -mergetime [ $CDH_RAW_DIR/radiation/ssr/0d25_daily/ERA5/ss
 cdo add -add [ -mulc,0.07 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl1/swvl1.daily.calc.era5_land.1440_720.{1980..2019}.nc ] -mulc,0.21 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl2/swvl2.daily.calc.era5_land.1440_720.{1980..2019}.nc ] ] -mulc,0.72 [ -timselmean,7 -mergetime $CDH_RAW_DIR/sm/0d25_daily/era5_land.swvl3/swvl3.daily.calc.era5_land.1440_720.{1980..2019}.nc ] $CDH_DATA_DIR/weekly_ts/era5land_sm/wsmtot_19802019.nc
 
 #For the freezing mask
-cdo gtc,3 -subc,273.15 -shifttime,7d -runmean,3  wt2m_mean_19802019.nc freeze_mask.nc #first two time steps are removed as there is data missing to compute the freezing mask, therefore they are added in the next step, being set to 0 (freezing)
+cdo gtc,3 -subc,273.15 -shifttime,7d -runmean,3 $CDH_DATA_DIR/weekly_ts/t2m_mean/wt2m_mean_19802019.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask.nc #first two time steps are removed as there is data missing to compute the freezing mask, therefore they are added in the next step, being set to 0 (freezing)
 cdo mergetime -mulc,0 -seltimestep,1/2 $CDH_DATA_DIR/weekly_ts/t2m_mean/wt2m_mean_19802019.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled.nc
 
 #For LE from ERA5
@@ -104,10 +109,9 @@ cdo seldate,2009-12-29,2019-12-30 -mergetime $CDH_RAW_DIR/t2m/0d25_daily/ERA5_t2
 # which reads the three files above and writes daily advection in raw K/s
 # (no time-scaling yet) to:
 #   $CDH_DATA_DIR/daily_ts/advection/dadv_10_prefix.nc
-
-cdo timselmean,7 -abs $CDH_DATA_DIR/daily_ts/advection/dadv_10_prefix.nc $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Ks.nc
-
-cdo mulc,604800 $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Ks.nc $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Kperweek.nc
+# and then averages it to weekly itself, i.e. it runs these two steps (shown for reference, not needed here):
+# cdo timselmean,7 -abs $CDH_DATA_DIR/daily_ts/advection/dadv_10_prefix.nc $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Ks.nc
+# cdo mulc,604800 $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Ks.nc $CDH_DATA_DIR/daily_ts/advection/wadv_10_abs_Kperweek.nc
 
 #For SoMo.ml
 cdo seldate,2009-12-29,2019-12-30 -mergetime $CDH_RAW_DIR/sm/0d25_daily/SoMo.ml_v1_layer1/SoMo.ml_v1_layer1_{2009..2019}.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsm1_20102019.nc
@@ -115,8 +119,11 @@ cdo seldate,2009-12-29,2019-12-30 -mergetime $CDH_RAW_DIR/sm/0d25_daily/SoMo.ml_
 cdo seldate,2009-12-29,2019-12-30 -mergetime $CDH_RAW_DIR/sm/0d25_daily/SoMo.ml_v1_layer3/SoMo.ml_v1_layer3_{2009..2019}.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsm3_20102019.nc
 
 cdo add -add [ -mulc,0.2 [ -timselmean,7 $CDH_DATA_DIR/weekly_ts/somo_sm/wsm1_20102019.nc ] -mulc,0.4 [ -timselmean,7 $CDH_DATA_DIR/weekly_ts/somo_sm/wsm2_20102019.nc ] ] -mulc,0.4 [ -timselmean,7 $CDH_DATA_DIR/weekly_ts/somo_sm/wsm3_20102019.nc ] $CDH_DATA_DIR/weekly_ts/somo_sm/wsmtot_20102019.nc
-cdo setgridtype,lonlat $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10_fixed.nc
-cdo ifthen $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10_fixed.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsmtot_20102019.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsmtot_20102019_masked.nc
+# Freeze mask for SoMo.ml: needs freeze_mask_filled_10.nc (2010s cut of the freeze mask), which is written by the
+# first step of analysis/5_grouped_analyses/weeks_prior_peak/fluxcom_SoMo_events.R. That script then stops because
+# wsmtot_20102019_masked.nc is missing: run these two lines, then start fluxcom_SoMo_events.R again.
+# cdo setgridtype,lonlat $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10.nc $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10_fixed.nc
+# cdo ifthen $CDH_DATA_DIR/weekly_ts/t2m_mean/freeze_mask_filled_10_fixed.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsmtot_20102019.nc $CDH_DATA_DIR/weekly_ts/somo_sm/wsmtot_20102019_masked.nc
 
 # For FluxCom H
 cdo shifttime,84hour -seldate,2010-01-01,2019-12-27 -mergetime $CDH_RAW_DIR/sh/0d25_8daily/FLUXCOM/H.RS_V006.EBC-ALL.MLM-ALL.METEO-NONE.1440_720.8daily.{2009..2019}.nc $CDH_DATA_DIR/weekly_ts/fluxcom_H/sshf_20102019.nc
